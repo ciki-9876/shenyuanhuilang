@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>深渊回廊 · 俯视角肉鸽远征</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="scene"></canvas>
+<canvas id="fx"></canvas>
+<div id="vignette"></div>
+<div id="frost"></div>
+
+<!-- 战斗中的抬头显示 -->
+<div id="hud" class="hidden">
+  <div class="hud-tl">
+    <div class="bar hp"><i id="hp-fill"></i><span id="hp-text"></span></div>
+    <div class="bar en"><i id="en-fill"></i><span id="en-text"></span></div>
+    <div id="buffs"></div>
+    <div id="party"></div>
+  </div>
+  <div class="hud-tc">
+    <div id="hud-room"></div>
+    <div id="hud-time">0:00</div>
+    <div id="boss" class="hidden">
+      <div class="name" id="boss-name">首领</div>
+      <div class="bar"><i id="boss-fill"></i></div>
+      <div class="bar tough"><i id="boss-tough"></i></div>
+      <div id="boss-text"></div>
+    </div>
+  </div>
+  <div class="hud-tr">
+    <div class="k">击杀</div><div class="v" id="hud-kills">0</div>
+    <div class="k">剩余</div><div class="v" id="hud-left">0</div>
+  </div>
+  <div id="banner"></div>
+  <div class="hud-bc">
+    <div id="sp"><i></i><i></i><i></i><span>技力</span></div>
+    <div id="skills"></div>
+  </div>
+</div>
+
+<!-- 主菜单、角色、装备、召唤、地图、奖励、商店、事件、结算：内容由 ui.js 渲染 -->
+<div id="res"></div>
+<div id="ui"></div>
+<div id="toast"></div>
+<div id="pause" class="hidden"></div>
+
+<script src="js/vendor/three.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/util.js"></script>
+<script src="js/dmgtext.js"></script>
+<script src="js/stats.js"></script>
+<script src="js/meta.js"></script>
+<script src="js/run.js"></script>
+<script src="js/logic.js"></script>
+<script src="js/minigame.js"></script>
+<script src="js/bot.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/view.js"></script>
+<script src="js/numbers.js"></script>
+<script src="js/preview.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

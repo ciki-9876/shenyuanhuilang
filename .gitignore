@@ -1,0 +1,26 @@
+# 依赖与构建产物（本项目没有构建步骤，留着防止有人本地装工具）
+node_modules/
+dist/
+*.log
+
+# 密钥与环境变量
+.env
+.env.*
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 编辑器配置
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# AI 本地配置
+.claude/
+.cursor/
+CLAUDE.local.md
+
+# 浏览器测试截图（不进仓库，本地保留）
+screenshots/
