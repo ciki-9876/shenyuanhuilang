@@ -10,7 +10,33 @@
 
   let root, toastTimer = 0, bannerTimer = 0, frostTimer = 0, cache = {}, hurtAt = -1e9;
   let selChar = null, selSlot = 'head', selRelic = null, showHelp = false, selSkill = 'lmb';
+  let capture = null;             // 改键捕获：{ charId, slot }，正等着玩家按下一个键
+  const KEY_BLOCK = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Escape', 'KeyP', 'KeyM', 'Digit0', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'];   // 不能拿来施法的键（移动 / 暂停 / 静音 / 切层级）
   const RAR = ['r0', 'r1', 'r2', 'r3', 'r4'];
+
+  // ---------------------------------------------------------------- 改键（角色详情里自定义键位）
+  /** 正在等玩家按下一个键吗。main.js 的 keydown 最前面会问一次。 */
+  UI.capturing = () => capture;
+  /** 角色详情页当前选中的角色。 */
+  UI.curChar = () => (selChar && Meta.save.chars[selChar] ? selChar : Meta.save.active);
+  UI.beginCapture = (charId, slot) => { capture = { charId, slot }; };
+  UI.cancelCapture = () => { capture = null; };
+  /** 捕获到一次按键：合法就写进存档。返回 ok / cancel / forbidden / dup / none。 */
+  UI.bindKey = function (code) {
+    const cap = capture;
+    if (!cap) return 'none';
+    if (code === 'Escape') { capture = null; return 'cancel'; }
+    if (KEY_BLOCK.indexOf(code) >= 0 || code.indexOf('Mouse') === 0) return 'forbidden';
+    const cur = G.keysFor(Meta.save, cap.charId);
+    for (const s of G.KEY_SLOTS) if (s !== cap.slot && cur[s] === code) return 'dup';
+    if (!Meta.save.keys) Meta.save.keys = {};
+    const k = Object.assign({}, Meta.save.keys[cap.charId] || {});
+    k[cap.slot] = code;
+    Meta.save.keys[cap.charId] = k;
+    Meta.persist();
+    capture = null;
+    return 'ok';
+  };
 
   // ---------------------------------------------------------------- 战斗抬头显示
   const ICON = {
@@ -40,13 +66,14 @@
     };
     root.addEventListener('click', click);
     $('pause').addEventListener('click', click);
+    $('confirm').addEventListener('click', click);
   };
   UI.onLayer = function () {};
   UI.setLayer = function () {};           // 层级说明块已移除，数字键 0–7 依然有效
   /** 进入战斗时按角色重建法术栏。 */
   UI.hudInit = function (S, label) {
     const C = CHARS[S.charId];
-    const slots = ['lmb', 'rmb', 'q', 'w', 'e', 'r'].map(k => [k, G.KEY_NAME[k], G.skillOf(S.charId, k).name]);      // 键位名以 data.js 的 KEY_NAME 为准（法术是 Q / E / F）
+    const slots = ['lmb', 'rmb', 'q', 'w', 'e', 'r'].map(k => [k, G.keyOf(Meta.save, S.charId, k), G.skillOf(S.charId, k).name]);      // 键位名取该角色当前的键位（默认 Shift / 空格 / F / R，可在角色页改）
     $('skills').innerHTML = slots.map(([k, key, name]) => `<div class="slot" id="slot-${k}" title="${esc(skillTip(S.charId, k, k === 'r' ? 1 : S.p.skills[k]))}">${G.icon('skill', k, { charId: S.charId })}<b>${key}</b><i class="cd" id="cd-${k}"></i><span class="cdt" id="cdt-${k}"></span><em>${name}</em>${k === 'r' ? '' : `<u id="lv-${k}">Lv.${S.p.skills[k]}</u>`}</div>`).join('');
     $('hud-room').textContent = label;
     cache = {};
@@ -84,6 +111,15 @@
     const list = S ? ['lmb', 'rmb', 'q', 'w', 'e', 'r'].map(k => skillBlock(S.charId, k, k === 'r' ? 1 : S.p.skills[k])).join('') : '';
     el.innerHTML = `<div class="panel wide"><h2>已暂停</h2><div class="skill-grid">${list}</div><div class="row"><button class="btn" data-act="resume">继续</button><button class="btn ghost" data-act="abandon">放弃远征</button></div></div>`;
   };
+
+  // ---------------------------------------------------------------- 游戏内确认框（替代 window.confirm）
+  /** o: { title, text, yes, no }。点击「取消」或按 Esc 只关闭；点右侧的红色按钮由 main.js 的 confirmyes 执行回调。 */
+  UI.confirm = function (o) {
+    const el = $('confirm');
+    el.innerHTML = `<div class="panel"><h2>${esc(o.title)}</h2><p class="lede">${esc(o.text)}</p><div class="row"><button class="btn" data-act="confirmno">${esc(o.no || '取消')}</button><button class="btn ghost danger" data-act="confirmyes">${esc(o.yes || '确定')}</button></div></div>`;
+    el.classList.remove('hidden');
+  };
+  UI.confirmClose = function () { const el = $('confirm'); el.classList.add('hidden'); el.innerHTML = ''; };
   UI.update = function (S) {
     if (!S) return;
     const p = S.p, st = p.st;
@@ -133,16 +169,26 @@
 
   // ---------------------------------------------------------------- 菜单类界面
   const skillName = (C, slot) => G.skillOf(C, slot).name;
+  /** 角色详情里的键位区块：四个槽位各一个按钮，点一下进入「按下任意键…」，再按一个键就写进存档。 */
+  function keybindHtml(id) {
+    const cap = UI.capturing();
+    const btns = G.KEY_SLOTS.map(k => {
+      const on = cap && cap.charId === id && cap.slot === k;
+      return `<button class="btn small ${on ? 'capturing' : ''}" data-act="rebind" data-arg="${k}"><b>${G.SLOT_NAME[k]}</b><kbd>${on ? '按下任意键…' : esc(G.keyOf(Meta.save, id, k))}</kbd></button>`;
+    }).join('');
+    return btns + `<button class="btn small ghost" data-act="rebindreset">恢复默认</button>`;
+  }
   /** 一个技能的结构化说明：标题、等级、数值表、机制列表。 */
   function skillBlock(charId, slot, lv) {
     const f = G.skillInfo(charId, slot, lv);
-    return `<div class="skill-card ${lv ? '' : 'off'}"><div class="sk-head"><i class="ico">${G.icon('skill', slot, { charId })}</i><b style="color:${EL[f.el].color}">${f.type} · ${esc(f.name)}</b><span>${lv ? 'Lv.' + lv : '未解锁'}</span></div>
+    const key = G.keyOf(Meta.save, charId, slot);
+    return `<div class="skill-card ${lv ? '' : 'off'}"><div class="sk-head"><i class="ico">${G.icon('skill', slot, { charId })}</i><b style="color:${EL[f.el].color}">${f.type} · ${esc(f.name)}</b><kbd>${esc(key)}</kbd><span>${lv ? 'Lv.' + lv : '未解锁'}</span></div>
       <table>${f.rows.map(r => `<tr><td>${r[0]}</td><td>${esc(r[1])}</td></tr>`).join('')}</table>
       <ul>${f.eff.map(e => `<li>${esc(e)}</li>`).join('')}</ul></div>`;
   }
   function skillTip(charId, slot, lv) {
     const f = G.skillInfo(charId, slot, lv);
-    return `${f.type} · ${f.name}（${lv ? 'Lv.' + lv : '未解锁'}）\n` + f.rows.map(r => r[0] + '：' + r[1]).join('\n') + '\n' + f.eff.join('；');
+    return `${f.type} · ${f.name}（${lv ? 'Lv.' + lv : '未解锁'} · ${G.keyOf(Meta.save, charId, slot)}）\n` + f.rows.map(r => r[0] + '：' + r[1]).join('\n') + '\n' + f.eff.join('；');
   }
   const resInner = () => { const s = Meta.save; return `<span>金币 <b>${s.gold}</b></span><span>经验 <b>${s.exp}</b></span><span>魂石 <b>${s.jade}</b></span>`; };
   const head = (title, inRun) => `<div class="head"><h2>${esc(title)}</h2>${inRun ? '' : '<button class="link" data-act="go" data-arg="menu">返回主菜单</button>'}</div>`;
@@ -150,10 +196,12 @@
   const relicName = r => `${RELIC.sets[r.set].name}的${RELIC.slots.find(s => s[0] === r.slot)[1]}`;
 
   function helpHtml() {
+    const cid = Meta.save.active, K = G.keysFor(Meta.save, cid);        // 玩法说明按当前出战角色的键位写
+    const k1 = G.keyLabel(K.q), k2 = G.keyLabel(K.w), k3 = G.keyLabel(K.e), ku = G.keyLabel(K.r);
     return `<div class="help">
       <div><b>W A S D</b>移动，在战场范围内自由走位</div><div><b>左键</b>轻击，点一下一发，按住连射；准星压着敌人就直接打它，否则沿准星方向射击</div>
-      <div><b>右键</b>重击，按住预览范围并蓄力、松手释放，消耗 1 技力</div><div><b>Q / E / F</b>法术，有冷却；按住预览范围、松开释放；速度越高冷却越短</div>
-      <div><b>R</b>奥义，命中、击杀、破韧都会回能量，攒满释放；按住预览、松开释放</div>
+      <div><b>右键</b>重击，按住预览范围并蓄力、松手释放，消耗 1 技力</div><div><b>${k1} / ${k2} / ${k3}</b>法术，有冷却；按住预览范围、松开释放；速度越高冷却越短</div>
+      <div><b>${ku}</b>奥义，命中、击杀、破韧都会回能量，攒满释放；按住预览、松开释放</div>
       <div><b>数字键 0–7</b>切换跳字层级</div><div><b>P / Esc</b>暂停　<b>M</b>静音</div>
       <p>只有命中敌人<b>弱点属性</b>才削韧。韧性打空即<b>破韧</b>：造成破韧伤害、眩晕，并附加元素异常（灼烧 / 触电 / 风化 / 冻结）。未破韧的敌人受到的伤害打九折。</p>
       <p>每打完一间房可以三选一拿强化。凑齐同一套路的 2 件 / 4 件有额外奖励。死亡或通关都会把金币、经验、魂石、装备带回主菜单。</p></div>`;
@@ -197,6 +245,9 @@
       <p class="lede">${C.desc}</p>
       <div class="hint">${max ? '已满级' : '下一级：经验 ' + cost.exp + ' · 金币 ' + cost.gold}　魂印碎片 ${cs.eid} 个（召唤到重复英灵时获得，每阶消耗 1 个）</div>
       <div class="stat-grid">${rows.map(r => `<div><span>${r[1]}</span><b>${G.fmtStat(r[0], st[r[0]])}</b></div>`).join('')}</div>
+      <h3>键位（战斗里按住预览、松开释放）</h3>
+      <div class="row keybind">${keybindHtml(id)}</div>
+      <div class="hint">点一个键位再按一个键就能改；<b>Esc</b> 取消。W A S D、Esc、P、M、数字键 0–7 不能用来施法，同一个角色的四个键不能重复。</div>
       <h3>技能（点选查看数值与动态预览）</h3>
       <div class="skill-tabs">${['lmb', 'rmb', 'q', 'w', 'e', 'r'].map(k => `<button class="skill-tab ${k === selSkill ? 'cur' : ''}" data-act="selskill" data-arg="${k}"><i class="ico">${G.icon('skill', k, { charId: id })}</i><b>${G.SLOT_NAME[k]}</b><span>${G.skillOf(id, k).name}</span></button>`).join('')}</div>
       <div class="skill-view"><canvas id="preview" width="380" height="240"></canvas><div class="skill-info">${skillBlock(id, selSkill, 1)}</div></div>
@@ -349,8 +400,8 @@
     const block = m => {
       const cid = m.charId, rel = Run.relicsOf(cid), items = Run.itemsOf(cid), C = CHARS[cid];
       const lv = ['lmb', 'rmb', 'q', 'w', 'e'].map(k => `<span>${G.SLOT_NAME[k]}「${skillName(cid, k)}」<b>${m.skills[k] ? 'Lv.' + m.skills[k] : '未解锁'}</b></span>`).join('');
-      const rlist = m.relics.map(id => rel.find(r => r.id === id)).filter(Boolean).map(r => `<div class="boon-row r4"><i class="ico">${G.icon('relic', r.id, { charId: cid })}</i><b>${esc(r.name)}</b><span>${esc(G.withKeys(cid, r.desc))}</span></div>`).join('') || '<div class="empty">还没有圣物。</div>';
-      const ilist = m.items.map(key => { const at = key.lastIndexOf('@'), it = items.find(x => x.id === key.slice(0, at)), rar = +key.slice(at + 1); return it ? `<div class="boon-row r${rar}"><i class="ico">${G.icon('item', it.id, { rar })}</i><b>${esc(G.withKeys(cid, it.name))}</b><span>${esc(G.withKeys(cid, it.desc(rar)))}</span></div>` : ''; }).join('') || '<div class="empty">还没有遗物。</div>';
+      const rlist = m.relics.map(id => rel.find(r => r.id === id)).filter(Boolean).map(r => `<div class="boon-row r4"><i class="ico">${G.icon('relic', r.id, { charId: cid })}</i><b>${esc(r.name)}</b><span>${esc(G.withKeys(cid, r.desc, Meta.save))}</span></div>`).join('') || '<div class="empty">还没有圣物。</div>';
+      const ilist = m.items.map(key => { const at = key.lastIndexOf('@'), it = items.find(x => x.id === key.slice(0, at)), rar = +key.slice(at + 1); return it ? `<div class="boon-row r${rar}"><i class="ico">${G.icon('item', it.id, { rar })}</i><b>${esc(G.withKeys(cid, it.name, Meta.save))}</b><span>${esc(G.withKeys(cid, it.desc(rar), Meta.save))}</span></div>` : ''; }).join('') || '<div class="empty">还没有遗物。</div>';
       return `<h3>${C.name}${m === run ? '（队长）' : ''} · 符石 ${m.soul}</h3><div class="run-bar">${lv}</div>
         <div class="cols"><div class="col list"><h3>圣物 ${m.relics.length}</h3>${rlist}</div><div class="col detail"><h3>遗物 ${m.items.length}</h3>${ilist}</div></div>`;
     };
@@ -371,24 +422,29 @@
   /** 遗物卡：品质色、名称、效果、对应的技能与等级变化。 */
   function itemCard(o, m, act, arg, extra) {
     const it = o.item, T = G.ITEM_TIERS[o.rar], sl = it.slot, cid = m.charId;
-    const tag = sl ? (sl === 'r' ? `奥义「${G.skillLabel(cid, 'r')}」` : `${G.SLOT_NAME[sl]}「${G.skillLabel(cid, sl)}」${m.skills[sl] ? `Lv.${m.skills[sl]} → ${m.skills[sl] + 1}` : '未解锁 → 解锁'}`) : '通用遗物';
-    return `<button class="card ${it.mut ? 'mut' : ''}" style="border-color:${it.mut ? '' : T.c}" data-act="${act}" data-arg="${arg}"><div class="card-top"><i class="ico">${G.icon('item', it.id, { rar: o.rar })}</i><div><div class="rar" style="color:${T.c}">${T.n}遗物</div><b>${esc(G.withKeys(cid, it.name))}</b></div></div><p>${esc(G.withKeys(cid, it.desc(o.rar)))}</p><div class="build">${tag}</div>${extra || ''}</button>`;
+    const tag = sl ? (sl === 'r' ? `奥义「${G.skillLabel(cid, 'r', Meta.save)}」` : `${G.SLOT_NAME[sl]}「${G.skillLabel(cid, sl, Meta.save)}」${m.skills[sl] ? `Lv.${m.skills[sl]} → ${m.skills[sl] + 1}` : '未解锁 → 解锁'}`) : '通用遗物';
+    return `<button class="card ${it.mut ? 'mut' : ''}" style="border-color:${it.mut ? '' : T.c}" data-act="${act}" data-arg="${arg}"><div class="card-top"><i class="ico">${G.icon('item', it.id, { rar: o.rar })}</i><div><div class="rar" style="color:${T.c}">${T.n}遗物</div><b>${esc(G.withKeys(cid, it.name, Meta.save))}</b></div></div><p>${esc(G.withKeys(cid, it.desc(o.rar), Meta.save))}</p><div class="build">${tag}</div>${extra || ''}</button>`;
   }
   function relicCard(r, m) {
     const sl = r.slot, cid = m.charId;
-    const tag = sl ? (sl === 'r' ? `强化奥义「${G.skillLabel(cid, 'r')}」` : `强化${G.SLOT_NAME[sl]}「${G.skillLabel(cid, sl)}」${m.skills[sl] ? `Lv.${m.skills[sl]} → ${m.skills[sl] + 1}` : '未解锁 → 解锁'}`) : '通用圣物';
-    return `<button class="card r4 ${r.id.indexOf('u_x_') === 0 ? 'mut' : ''}" data-act="pickrelic" data-arg="${r.id}"><div class="card-top"><i class="ico">${G.icon('relic', r.id, { charId: cid })}</i><div><div class="rar">圣物</div><b>${esc(r.name)}</b></div></div><p>${esc(G.withKeys(cid, r.desc))}</p><div class="build">${tag}</div></button>`;
+    const tag = sl ? (sl === 'r' ? `强化奥义「${G.skillLabel(cid, 'r', Meta.save)}」` : `强化${G.SLOT_NAME[sl]}「${G.skillLabel(cid, sl, Meta.save)}」${m.skills[sl] ? `Lv.${m.skills[sl]} → ${m.skills[sl] + 1}` : '未解锁 → 解锁'}`) : '通用圣物';
+    return `<button class="card r4 ${r.id.indexOf('u_x_') === 0 ? 'mut' : ''}" data-act="pickrelic" data-arg="${r.id}"><div class="card-top"><i class="ico">${G.icon('relic', r.id, { charId: cid })}</i><div><div class="rar">圣物</div><b>${esc(r.name)}</b></div></div><p>${esc(G.withKeys(cid, r.desc, Meta.save))}</p><div class="build">${tag}</div></button>`;
+  }
+  /** 三选一弹窗右上角的角色形象：这一轮是谁在挑道具就画谁。 */
+  function pickPortrait(m) {
+    const cid = m && m.charId, src = cid && G.V && G.V.heroPortrait ? G.V.heroPortrait(cid) : '';
+    return src ? `<img class="pick-portrait" src="${src}" alt="${esc(CHARS[cid].name)}" title="${esc(CHARS[cid].name)}">` : '';
   }
   function reward(d) {
     const R = d.R, gains = [`符石 +${R.soul}`, `金币 +${Math.round(R.gold)}`, `经验 +${Math.round(R.exp)}`, R.jade ? `魂石 +${R.jade}` : '', d.got && d.got.length ? '装备：' + d.got.map(relicName).join('、') : ''].filter(Boolean);
     const cards = d.offers.map(o => itemCard(o, d.m || d.run, 'pick', o.key)).join('') || '<div class="empty">已经没有可拿的遗物了，折成 40 符石。</div>';
-    return `<section class="screen"><div class="panel wide">${head(d.title, true)}
+    return `<section class="screen"><div class="panel wide">${head(d.title, true)}${pickPortrait(d.m || d.run)}
       <div class="gains">${gains.map(g => `<span>${esc(g)}</span>`).join('')}</div><div class="cards">${cards}</div>
       <div class="foot"><span>${d.offers.length ? '三选一。遗物只强化技能数值和简单机制，不改角色面板；对应技能 +1 级。' : ''}</span>${d.offers.length ? '<button class="link" data-act="skip">不拿，直接离开</button>' : '<button class="btn" data-act="skip">继续</button>'}</div></div></section>`;
   }
   function relicpick(d) {
     const cards = d.offers.map(r => relicCard(r, d.m || d.run)).join('') || '<div class="empty">已经没有可拿的圣物了。</div>';
-    return `<section class="screen"><div class="panel wide">${head(d.title || '选择圣物', true)}${runStatus(d.run)}
+    return `<section class="screen"><div class="panel wide">${head(d.title || '选择圣物', true)}${pickPortrait(d.m || d.run)}${runStatus(d.run)}
       <p class="lede">圣物决定本局的流派：拿到后对应技能解锁并 +1 级，并获得传说级的机制强化。每个圣物一局只能拿一次。</p>
       <div class="cards">${cards}</div>${d.offers.length ? '' : '<div class="row"><button class="btn" data-act="skiprelic">继续</button></div>'}</div></section>`;
   }
@@ -403,7 +459,7 @@
         <div class="row"><button class="btn ghost ${m.soul >= sh.potion.price ? '' : 'off'}" data-act="buypotion">${nm}回复 35% 生命<kbd>${sh.potion.price} 符石</kbd></button>
         ${sh.gear ? `<button class="btn ghost ${m.soul >= sh.gear.price ? '' : 'off'}" data-act="buyrelic">${RELIC.rar[sh.gear.rar].name}装备<kbd>${sh.gear.price} 符石</kbd></button>` : ''}</div>`;
     } else if (sh.type === 'black') {
-      const rel = sh.relics.map((r, i) => `<button class="card r4 mut" data-act="buyrelic" data-arg="${i}"><div class="card-top"><i class="ico">${G.icon('relic', r.id, { charId: m.charId })}</i><div><div class="rar">异变圣物</div><b>${esc(r.name)}</b></div></div><p>${esc(G.withKeys(m.charId, r.desc))}</p><div class="price ${m.soul >= sh.relicPrices[i] ? '' : 'off'}">${sh.relicPrices[i]} 符石</div></button>`).join('');
+      const rel = sh.relics.map((r, i) => `<button class="card r4 mut" data-act="buyrelic" data-arg="${i}"><div class="card-top"><i class="ico">${G.icon('relic', r.id, { charId: m.charId })}</i><div><div class="rar">异变圣物</div><b>${esc(r.name)}</b></div></div><p>${esc(G.withKeys(m.charId, r.desc, Meta.save))}</p><div class="price ${m.soul >= sh.relicPrices[i] ? '' : 'off'}">${sh.relicPrices[i]} 符石</div></button>`).join('');
       body = `<p class="lede">黑市的东西来路不明：效果比常规道具强得多，但都带着代价。</p>
         <div class="cards">${sh.items.map((o, i) => itemCard(o, m, 'buy', i, `<div class="price ${m.soul >= sh.prices[i] ? '' : 'off'}">${sh.prices[i]} 符石</div>`)).join('') || '<div class="empty">异变遗物卖空了。</div>'}</div>
         <h3>异变圣物</h3><div class="cards">${rel || '<div class="empty">异变圣物卖空了。</div>'}</div>`;
@@ -418,7 +474,7 @@
     const r = d.res, CH = ['队员', '命中', '金币', '符石', '碎片', '损失', '额外奖励'];
     const rows = r.members.map(x => `<tr><td>${CHARS[x.charId].name}</td><td>${x.hits}</td><td>+${x.gold}</td><td>+${x.soul}</td><td>${x.frag}</td><td>${x.bad ? '−' + x.hpLoss + ' 生命（打中小可爱 ' + x.bad + ' 次）' : '无'}</td><td>${x.tier === 2 ? '精英品质三选一' : x.tier === 1 ? '普通品质三选一' : '—'}</td></tr>`).join('');
     return `<section class="screen"><div class="panel wide">${head('木桩试炼 · 结算', true)}<p class="lede">打木桩掉金币和符石；每 ${CFG.DUMMY_FRAG_EVERY} 次标准命中掉一片道具碎片（出手快的角色单发按比例折算），碎片攒到 ${CFG.DUMMY_FRAG_TIER1} / ${CFG.DUMMY_FRAG_TIER2} 片，结算时多一次普通 / 精英品质的三选一。打中小可爱会扣金币、掉生命。</p>
-      <table class="codex-table">${CH.map(h => `<th>${h}</th>`).join('')}${rows}</table>
+      <table class="codex-table"><tr>${CH.map(h => `<th>${h}</th>`).join('')}</tr>${rows}</table>
       <div class="row"><button class="btn" data-act="roomdone">继续</button></div></div></section>`;
   }
   function shop(d) { return roomshop(d); }      // 商店只以房间摊位的形式出现

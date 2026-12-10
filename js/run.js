@@ -10,6 +10,8 @@
    *  第 1 层全是战斗、第 9 层全是宝箱、第 15 层全是休整，其余按概率随机并遵守摆放规则；顶上接首领。 */
   const MAP_W = 7, MAP_H = 15, MAP_PATHS = 6;
   const MAP_ODDS = [['battle', 45], ['event', 22], ['elite', 16], ['rest', 12], ['shop', 5]];
+  const SHOP_MIN_LAYER = 8;         // 商店最早出现在第 8 层（f = 层号 + 1）：前 7 层还在攒钱，太早遇到也买不起
+  const SHOP_MIN_PER_ACT = 2;       // 每幕至少两家：太早的商店没钱买，太少的商店钱花不掉
   function makeMap(rnd, act) {
     const grid = [];
     for (let y = 0; y < MAP_H; y++) {
@@ -46,6 +48,7 @@
       for (let tries = 0; tries < 60 && !nd.type; tries++) {
         const t = rnd.weighted(MAP_ODDS);
         if ((t === 'elite' || t === 'rest') && f < 6) continue;                              // 精英和休整不能出现在第 6 层以下
+        if (t === 'shop' && f < SHOP_MIN_LAYER) continue;                                    // 商店不能出现在第 8 层以下
         if (t === 'rest' && f === 14) continue;                                               // 休整不能出现在第 14 层
         if ((t === 'elite' || t === 'rest' || t === 'shop') && nd.prev.some(id => byId[id].type === t)) continue;   // 精英 / 商店 / 休整不能相连
         // 一个房间分出两条路时，两边的目的地类型必须不同
@@ -59,6 +62,20 @@
       }
       if (!nd.type) nd.type = 'event';
     }
+    // 每幕至少两家商店：商店被推到第 8 层以后，数量太少的话攒下的钱就花不出去——
+    // 不够就把第 8 层以后的事件 / 战斗房间补成商店（原来每幕 3 家以上，全靠前 7 层的「？？」开出来）
+    for (let have = layers.reduce((n, row) => n + row.filter(nd => nd.type === 'shop').length, 0); have < SHOP_MIN_PER_ACT; have++) {
+      const cand = [];
+      for (const row of layers) for (const nd of row) {
+        const f = nd.layer + 1;
+        if (f < SHOP_MIN_LAYER || f >= MAP_H) continue;
+        if (nd.type !== 'event' && nd.type !== 'battle') continue;
+        if (nd.prev.some(id => byId[id].type === 'shop')) continue;
+        cand.push(nd);
+      }
+      if (!cand.length) break;
+      cand[Math.floor(rnd() * cand.length)].type = 'shop';
+    }
     // 首领：第 15 层的所有房间都连到它
     const boss = { id: act + '-15-3', act, layer: MAP_H, idx: 3, n: MAP_W, type: 'boss', next: [], prev: [] };
     for (const nd of layers[MAP_H - 1]) { nd.next.push(boss.id); boss.prev.push(nd.id); }
@@ -68,6 +85,7 @@
   /** 「？？」房间进去才知道是什么：事件、战斗、商店或宝箱。 */
   Run.resolve = function (run, node) {
     if (node.type !== 'event') return node.type;
+    if (node.layer + 1 < SHOP_MIN_LAYER) return run.rnd.weighted([['event', 69], ['battle', 22], ['chest', 9]]);      // 前 7 层的「？？」不会开出商店
     return run.rnd.weighted([['event', 60], ['battle', 22], ['shop', 9], ['chest', 9]]);
   };
   Run.node = function (run, id) {

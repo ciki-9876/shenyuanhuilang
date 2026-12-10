@@ -17,14 +17,20 @@
     'qField', 'qFieldMult', 'qFieldSlow', 'qFieldKnock', 'qRepeat', 'wWaves', 'wDur', 'wVuln', 'wSplit', 'wSplitMult', 'wLong', 'wRange', 'eDouble', 'eNoFalloff', 'eRain', 'eStacks',
     'castDouble', 'ultRefresh', 'dotDur', 'breakBlast', 'levelBonus',
     // 星魂用的键
-    'startEnergy', 'startSP', 'startShield', 'chainVuln', 'autoChain', 'cdOnStunHit', 'cdHaste', 'freezeSpread', 'lmbHasteVsCc', 'shatterOnWake', 'ultFreezeAll',
+    'startEnergy', 'startSP', 'startShield', 'chainVuln', 'autoChain', 'cdOnStunHit', 'cdHaste', 'freezeSpread', 'lmbHasteVsCc', 'shatterOnWake',
     'dotSpreadOnKill', 'rmbVsDot', 'rmbHasteVsDot', 'killSP', 'ultDetonate', 'hasteAfterSkill', 'dotSlow', 'healOnCast',
     'ultMult', 'ultRadius', 'ultEnergy', 'ultCdCut', 'dmgAfterUlt', 'cdMul', 'cdCutOnBreak', 'breakDmg', 'vsStunned', 'vsShear', 'dotDmg', 'dotStacks', 'dotStacksOn', 'dotVuln', 'freezeDur', 'defShredOnBreak',
     'healOnBreak', 'healOnKill', 'atkOnHit', 'killExplode', 'killChain', 'energyOnDot', 'spRegen', 'revive',
     'lmbRange', 'ultCost', 'ultTough',
     // 异变圣物 / 遗物（黑市）：负面效果和额外机制
     'lmbHpCost', 'rmbHpCost', 'qHpCost', 'wHpCost', 'eHpCost', 'rHpCost', 'castHpCost', 'castVuln', 'energyMaxPct', 'vsNormal', 'healDown', 'lowHpPenalty',
-    'dmgTaken', 'castDoubleAll', 'lifesteal', 'vulnAfterUlt', 'ultOnKill', 'goldMul', 'soulMul', 'roomHpLoss', 'lmbFizzle', 'rmbSpCost', 'ultFx', 'ultRefund', 'ultTwin', 'ultElite', 'ultKill', 'ultMulti', 'ultMultiMult', 'ultField', 'ultFieldMult', 'ultEcho', 'ultEchoMult'];   // 奥义的套路
+    'dmgTaken', 'castDoubleAll', 'lifesteal', 'vulnAfterUlt', 'ultOnKill', 'goldMul', 'soulMul', 'roomHpLoss', 'lmbFizzle', 'rmbSpCost', 'ultFx', 'ultRefund', 'ultTwin', 'ultElite', 'ultKill', 'ultMulti', 'ultMultiMult', 'ultField', 'ultFieldMult', 'ultEcho', 'ultEchoMult',
+    // 近战肉搏（烬）：重锤、砸地、护体、旋风、牵引
+    'nthMult', 'nthEvery', 'nthLava', 'nthLavaMult', 'nthSp', 'slamWave', 'slamWaveMult', 'qShield', 'qDur', 'qHeal', 'qThorns', 'spinDur', 'spinDot', 'pullRange', 'pullStun', 'dotShield', 'ultFieldDur', 'ultFieldGuard',
+    // 近战刺客（岚）：背击、影袭、标记、疾风步、乱舞、收割
+    'backPct', 'backCrit', 'markVuln', 'markDur', 'blinkFree', 'blinkReset', 'blinkCrit', 'dashEcho', 'flurryDetMul', 'reapSp',
+    // 边奶边输出（凛）：治疗、护盾、链接、愈域
+    'shieldPct', 'lmbHeal', 'healOverflow', 'linkJumps', 'linkCleanse', 'qFreeze', 'shieldAbs', 'shieldBreak', 'eHeal', 'eCleanse', 'sanctumFreeze', 'sanctumHeal'];   // 奥义的套路
   ST.newMods = function () {
     const m = { dmg: {} };
     for (const e of G.EL_KEYS) m.dmg[e] = 0;

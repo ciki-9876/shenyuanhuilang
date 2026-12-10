@@ -1,5 +1,7 @@
 (() => {
   const d = G.debug, m = d.mode, ui = document.querySelector('#ui');
+  const cf = document.querySelector('#confirm:not(.hidden) [data-act=confirmno]');
+  if (cf) { cf.click(); return 'confirm cancel'; }      // 游戏内确认框：回归时一律选「取消」，不放弃远征
   const click = sel => { const b = ui.querySelector(sel); if (b) { b.click(); return true; } return false; };
   if (m === 'battle') { const S = d.S; if (!S.over) { d.auto(true, 0.9); d.ff(90, 0.9); } if (S.over) d.finish(); return 'battle ' + (S.won ? 'won' : 'lost') + ' act' + (d.run.act + 1) + ' hp' + Math.round(d.run.hp); }
   if (m === 'room') {

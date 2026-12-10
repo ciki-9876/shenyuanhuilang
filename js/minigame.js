@@ -84,11 +84,25 @@
       s.done.push(best.id); s.life = 0;                          // 一颗子弹只打一个
       if (best === d) hitDummy(S, s); else hitDecoy(S, s, best);
     }
+    // 近战挥击：扇形够得着木桩 / 小可爱就算命中（一次挥击只打最近的一个）
+    for (const w of S.swings) {
+      let best = null, bd = 1e9;
+      for (const q of R.props) {
+        const cx = q.x - w.x, cd = q.d - w.d, L = Math.hypot(cx, cd);
+        if (L - q.r > w.range) continue;
+        if (L > q.r + 0.6) { const c = (cx * w.dx + cd * w.dd) / L, slack = Math.asin(Math.min(1, q.r / L)); if (c < Math.cos(Math.min(Math.PI, w.half + slack))) continue; }
+        if (L < bd) { bd = L; best = q; }
+      }
+      if (!best) continue;
+      if (best === d) hitDummy(S, { h: w.h, heavy: w.heavy }); else hitDecoy(S, { h: w.h }, best);
+    }
     for (const h of S.heroes) if (h.alive) h.stat.time = R.t;
     if (R.t >= R.dur) endDummy(S);
   }
   function hitDummy(S, s) {
-    const R = S.room, h = s.h, st = h.stat, k = 1 + 0.6 * R.act, w = G.CHARS[h.charId].basic.every / CFG.DUMMY_REF;      // 出手越快的角色单发越不值钱：按「标准命中」折算
+    const R = S.room, h = s.h, st = h.stat, k = 1 + 0.6 * R.act, B = G.CHARS[h.charId].basic;
+    let w = B.every / CFG.DUMMY_REF;                            // 出手越快的角色单发越不值钱：按「标准命中」折算
+    if (B.kind === 'melee') w *= CFG.DUMMY_MELEE_BONUS * (s.heavy ? 1.5 : 1);      // 近战补偿：得贴上去打、还会被小可爱挡住，强化一击再算半次
     st.hits++; st.pts += w; st.gold += CFG.DUMMY_GOLD * k * w; st.soul += CFG.DUMMY_SOUL * w;
     const frag = Math.floor(st.pts / CFG.DUMMY_FRAG_EVERY) > st.frag;
     if (frag) st.frag++;
@@ -146,16 +160,27 @@
     const R = S.room, p = h;
     o.fire = false; o.alt = false; o.ult = false; o.skills.length = 0; o.move = null; o.aim = { x: p.x, d: p.d + 3 };
     if (R.kind === 'dummy') {
-      const d = R.dummy, dx = d.x - p.x, dd = d.d - p.d, L = Math.hypot(dx, dd) || 1;
+      const d = R.dummy, dx = d.x - p.x, dd = d.d - p.d, L = Math.hypot(dx, dd) || 1, B = G.CHARS[p.charId].basic;
       o.aim = { x: d.x + (R.rnd() - 0.5) * 0.6, d: d.d + (R.rnd() - 0.5) * 0.6 };
       o.fire = true;
-      for (const c of R.decoys) {                                  // 弹道上站着小可爱就不开火
-        const cx = c.x - p.x, cd = c.d - p.d, t = (cx * dx + cd * dd) / L;
-        if (t > 0 && t < L + 1 && Math.hypot(cx - dx / L * t, cd - dd / L * t) < c.r + 1) { o.fire = false; break; }
+      if (B.kind === 'melee') {
+        // 近战：走到木桩跟前再挥；小可爱站在挥击范围里就停手
+        const reach = B.range * 0.7 + d.r;
+        if (L > reach) o.move = { x: dx / L, d: dd / L };
+        else if (L < d.r + p.r + 0.25) o.move = { x: -dx / L, d: -dd / L };
+        for (const c of R.decoys) {
+          const cx = c.x - p.x, cd = c.d - p.d, cl = Math.hypot(cx, cd);
+          if (cl - c.r < B.range && cl > 0.01 && (cx * dx + cd * dd) / (cl * L) > 0.5) { o.fire = false; break; }
+        }
+      } else {
+        for (const c of R.decoys) {                                // 弹道上站着小可爱就不开火
+          const cx = c.x - p.x, cd = c.d - p.d, t = (cx * dx + cd * dd) / L;
+          if (t > 0 && t < L + 1 && Math.hypot(cx - dx / L * t, cd - dd / L * t) < c.r + 1) { o.fire = false; break; }
+        }
+        // 每个人从自己的方向绕着木桩走位（离 8 米左右），既不会扎堆挡住彼此的弹道，也不会一起被小可爱挡枪
+        const ang = h.id * 1.571 + R.t * 0.25, tx = clampX(d.x + Math.cos(ang) * 8), td = clampD(d.d + Math.sin(ang) * 8), mx = tx - p.x, md = td - p.d, ml = Math.hypot(mx, md);
+        if (ml > 1.2) o.move = { x: mx / ml, d: md / ml };
       }
-      // 每个人从自己的方向绕着木桩走位（离 8 米左右），既不会扎堆挡住彼此的弹道，也不会一起被小可爱挡枪
-      const ang = h.id * 1.571 + R.t * 0.25, tx = clampX(d.x + Math.cos(ang) * 8), td = clampD(d.d + Math.sin(ang) * 8), mx = tx - p.x, md = td - p.d, ml = Math.hypot(mx, md);
-      if (ml > 1.2) o.move = { x: mx / ml, d: md / ml };
     } else if (!h.isLeader) {                               // 队长由玩家操控；队友跟着队长走，但各站各的位置（围着队长 2.6 米一人一个方向），不挤成一团
       const L = S.p, a = h.id * 2.094 + 0.6, mx = clampX(L.x + Math.cos(a) * 2.6) - p.x, md = clampD(L.d + Math.sin(a) * 2.6) - p.d, ml = Math.hypot(mx, md);
       if (ml > 0.8) o.move = { x: mx / ml, d: md / ml };

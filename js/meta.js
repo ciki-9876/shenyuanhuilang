@@ -11,7 +11,7 @@
   Meta.newSave = function () {
     const chars = {};
     for (const id of G.CHAR_IDS) chars[id] = { owned: true, lv: 1, asc: 0, eid: 0 };      // 全部角色一开始就解锁
-    return { v: 2, gold: 1200, exp: 1000, jade: 1600, chars, relics: [], nextId: 1, equip: {}, team: [], active: 'erin', pity5: 0, pity4: 0, pulls: 0, runs: 0, wins: 0, bestAct: 0, mute: false };
+    return { v: 2, gold: 1200, exp: 1000, jade: 1600, chars, relics: [], nextId: 1, equip: {}, team: [], keys: {}, active: 'erin', pity5: 0, pity4: 0, pulls: 0, runs: 0, wins: 0, bestAct: 0, mute: false };
   };
   Meta.load = function (store) {
     Meta.store = store;

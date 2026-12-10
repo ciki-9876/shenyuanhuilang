@@ -10,6 +10,9 @@
   let paused = false, frozen = false, layer = 7, clock = 0, last = 0, time = 0, seed = CFG.SEED;
   let hits = [], bolts = [], auto = false, bot = null, lastSnd = 0, lastSkillSnd = 0, lastDotSnd = 0, lastLay = null, stopLeft = 0, endT = 0;
   let selChar = null, selRelic = null;
+  let confirming = false, confirmCb = null;      // 游戏内确认框：开着的时候不推进模拟，也不响应战斗按键
+  function askConfirm(o) { confirming = true; confirmCb = o.onYes || null; UI.confirm(o); }
+  function closeConfirm() { confirming = false; confirmCb = null; UI.confirmClose(); }
   let waveRun = false;            // 这一局是「波次模拟」开的：打完直接回模拟界面，不发奖励、不动存档
   let offers = [], advanceAfter = false;      // 排队等玩家挑选的强化（每个队员各有一份）；全部选完后是否推进到下一幕
   let roomPanel = null;                      // 事件房 / 商店房里打开着的面板（商店、对话、结算、三选一）：打开时房间不推进
@@ -20,12 +23,25 @@
   let aimOverride = null, aimOverrideAt = null;       // 调试用：指定准星的地面点（代替鼠标）；鼠标真的挪动了才恢复
   const none = [0, 0];
 
+  /** 当前出战角色的键位：键盘 code → 内部槽位（q / w / e / r）。按角色自定义，存档里没有就用默认。 */
+  function keyMap() {
+    const cid = S && S.charId ? S.charId : Meta.save.active;
+    const k = G.keysFor(Meta.save, cid), out = {};
+    for (const s of G.KEY_SLOTS) out[k[s]] = s;
+    return out;
+  }
+  /** 焦点移出按钮：暂停面板点过「继续」之后，空格别再把那个按钮按一遍。 */
+  function blurFocus() { const a = document.activeElement; if (a && a.blur) a.blur(); }
+  // 施法 / 命中音效：按技能的 fx 取一个现成的音效名（audio.js 里只有这些）
+  const SKILL_SND = { sweep: 'q', nova: 'w', chain: 'e', volley: 'e', meteor: 'r', vortex: 'r', buff: 'q', spin: 'e', pull: 'w', mark: 'q', dash: 'w', flurry: 'e', reap: 'r', healring: 'w', shield: 'w', sanctum: 'r', slam: 'r' };
+  const HIT_SND = { spin: 'hit_sweep', flurry: 'hit_sweep', reap: 'hit_sweep', slam: 'hit_meteor', sanctum: 'hit_nova', pull: 'hit_chain', mark: 'hit_chain', buff: 'hit_blast', shield: 'hit_blast', healring: 'hit_blast', dash: 'hit_blast' };
+
   // ---------------------------------------------------------------- 状态机
   function go(name, d) {
     // 房间里的面板（商店、对话、结算、三选一）：盖在房间场景上，打开时房间不推进
     if (S && S.room && name !== 'room' && name !== 'battle' && name !== 'map' && name !== 'result' && name !== 'menu') {
       roomPanel = name; if (d) ctx = d; if (run) ctx.run = run; mode = 'room';
-      UI.render(name, ctx); UI.showHud(true); $('res').classList.add('hidden');
+      UI.render(name, ctx); UI.showHud(true); $('res').classList.add('hidden'); blurFocus();
       inp.fire = inp.alt = false; for (const k in keys) keys[k] = false;
       return;
     }
@@ -36,7 +52,7 @@
     // 地图、强化列表永远显示当前这一局；其余局内界面也带上这一局
     if (name === 'map' || name === 'boons') ctx = { run };
     else if (run && ctx && name !== 'battle' && name !== 'result') ctx.run = run;
-    if (name === 'battle' || name === 'room') { $('ui').innerHTML = ''; $('res').classList.add('hidden'); }
+    if (name === 'battle' || name === 'room') { $('ui').innerHTML = ''; $('res').classList.add('hidden'); blurFocus(); }
     else { V.clear(); hits = []; bolts = []; UI.render(name, ctx); }      // 离开战斗时把还在飞的飘字清掉
     UI.showHud(name === 'battle' || name === 'room');
     document.body.classList.toggle('playing', name === 'battle');
@@ -160,9 +176,10 @@
     go('result', { run, gold, exp, jade });
   }
   function togglePause() {
-    if (mode !== 'battle' || !S || S.over) return;
+    if (mode !== 'battle' || !S || S.over || confirming) return;
     paused = !paused;
     UI.pause(paused, S);
+    if (!paused) blurFocus();      // 解除暂停：焦点移出「继续」按钮，空格别再把它按一遍
     if (paused) { inp.fire = inp.alt = false; inp.hold = {}; inp.release.length = 0; for (const k in keys) keys[k] = false; }   // 暂停时清掉按住的键，恢复后不会误放
   }
   function setLayer(n) { layer = n; UI.setLayer(n); }
@@ -176,7 +193,7 @@
       case 'help': UI.toggleHelp(); go('menu'); break;
       case 'mute': s.mute = !s.mute; A.setMute(s.mute); Meta.persist(); go('menu'); break;
       case 'reset':
-        if (window.confirm('确定要清空存档吗？角色、装备、货币都会回到初始状态。')) { Meta.reset(); A.setMute(s.mute); UI.toast('存档已重置'); go('menu'); }
+        askConfirm({ title: '清空存档', text: '确定要清空存档吗？角色、装备、货币都会回到初始状态。', yes: '清空存档', no: '取消', onYes: () => { Meta.reset(); A.setMute(s.mute); UI.toast('存档已重置'); go('menu'); } });
         break;
       case 'start': startRun(); break;
       case 'wave': UI.select('wave', arg); go('wavesim'); break;
@@ -186,6 +203,14 @@
       case 'lvup': { const id = selChar || s.active, n = Meta.levelUp(id, arg === 'max' ? 999 : +arg); UI.toast(n ? '升了 ' + n + ' 级' : (s.chars[id].lv >= CFG.MAX_LEVEL ? '已经满级' : '经验或金币不够')); go('chars'); break; }
       case 'ascend': { const id = selChar || s.active; UI.toast(Meta.ascend(id) ? '升阶成功' : (s.chars[id].asc >= 6 ? '魂印已满' : '没有魂印碎片，去召唤获取')); go('chars'); break; }
       case 'setactive': Meta.setActive(selChar || s.active); s.team = (s.team || []).filter(id => id !== s.active); Meta.persist(); go('chars'); break;      // 队长换了：原队长不再当队友
+      // 改键：角色详情里把某个槽位绑到玩家按下的键。捕获状态由 UI 记着，main.js 的 keydown 最前面接住
+      case 'rebind': UI.beginCapture(UI.curChar(), arg); go('chars'); break;
+      case 'rebindcancel': UI.cancelCapture(); go('chars'); break;
+      case 'rebindreset': {
+        const id = UI.curChar();
+        if (s.keys && s.keys[id]) { delete s.keys[id]; Meta.persist(); UI.toast('已恢复默认键位'); } else UI.toast('本来就是默认键位');
+        go('chars'); break;
+      }
       case 'teamtoggle': {
         if (arg === s.active) break;
         const t = (s.team || []).slice(), i = t.indexOf(arg);
@@ -248,7 +273,9 @@
         break;
       }
       case 'resume': togglePause(); break;
-      case 'abandon': if (waveRun) { waveRun = false; go('wavesim'); } else if (run && window.confirm('放弃这次远征？已经拿到的奖励会保留。')) endRun(false); break;
+      case 'abandon': if (waveRun) { waveRun = false; go('wavesim'); } else if (run) askConfirm({ title: '放弃远征', text: '放弃这次远征？已经拿到的奖励会保留。', yes: '放弃远征', no: '继续远征', onYes: () => endRun(false) }); break;
+      case 'confirmyes': { const cb = confirmCb; closeConfirm(); if (cb) cb(); break; }
+      case 'confirmno': closeConfirm(); break;
     }
   }
 
@@ -267,7 +294,7 @@
           num(f, { crit: f.crit, kind: f.kind, stop: f.stop, heavy: f.heavy });
           if (f.stop > stepStop) stepStop = f.stop;
           // 轻击 / 重击：命中或暴击音；法术与奥义：各自技能的命中音（每 0.06 秒最多一次）
-          if (f.src === 'skill' || f.src === 'ult') { if (time - lastSkillSnd > 0.06) { lastSkillSnd = time; A.play('hit_' + f.sfx); } if (f.crit) A.play('crit'); V.handle({ type: 'skillhit', big: f.src === 'ult' || f.heavy }, S); }
+          if (f.src === 'skill' || f.src === 'ult') { if (time - lastSkillSnd > 0.06) { lastSkillSnd = time; A.play(HIT_SND[f.sfx] || ('hit_' + f.sfx)); } if (f.crit) A.play('crit'); V.handle({ type: 'skillhit', big: f.src === 'ult' || f.heavy }, S); }
           else if (f.crit) A.play('crit');
           else if (time - lastSnd > 0.05) { lastSnd = time; A.play('hit'); }
           break;
@@ -277,8 +304,13 @@
         case 'shot': A.play(f.heavy ? 'heavy' : 'bolt', f.charge); break;
         case 'kill': A.play('kill'); break;
         case 'gain': N.gain(f); break;
-        case 'skill': A.play({ sweep: 'q', nova: 'w', chain: 'e', meteor: 'r', vortex: 'r', volley: 'e' }[f.fx] || 'q'); if (f.fx === 'nova') UI.frost(); break;
+        case 'skill': A.play(SKILL_SND[f.fx] || 'q'); if (f.fx === 'nova') UI.frost(); break;
         case 'boom': A.play('hit_meteor'); break;
+        case 'swing': A.play('heavy'); break;                 // 挥击
+        case 'shock': A.play('bolt'); break;                  // 电击
+        case 'teleport': A.play('w'); break;                 // 瞬移
+        case 'ward': A.play('w'); break;                      // 结界 / 护罩
+        case 'markfx': A.play('q'); break;                    // 标记
         case 'volley': if (time - lastSkillSnd > 0.05) { lastSkillSnd = time; A.play('hit_volley'); } break;
         case 'hurt': if (!f.hero) { A.play('hurt'); UI.hurt(); } break;                 // 只有队长挨打才闪红边、响受伤音
         case 'drain': if (!f.hero) UI.banner('技力被吸走', 'boss'); break;
@@ -289,6 +321,9 @@
         case 'boss': A.play('boss'); UI.banner(G.TYPES[S.spec.boss].name + ' 现身', 'boss'); break;
         case 'heal': if (!f.hero) { A.play('heal'); UI.banner('回复 ' + f.amount + ' 生命', 'heal'); } break;
         case 'enrage': UI.banner(f.name + ' 进入狂怒', 'boss'); break;
+        case 'bossmod': A.play('w'); UI.banner('首领 · ' + f.name, 'boss'); break;      // 首领放模组：横幅报名字，预警形状由画面层按 S.hazards 画
+        case 'interrupt': A.play('heal'); UI.banner('打断成功', 'wave'); break;
+        case 'tetherbreak': A.play('heal'); UI.banner('连线拉断', 'wave'); break;
         case 'debuff': if (!f.hero) UI.banner(f.name + '：' + f.desc, 'boss'); break;
         case 'revive': UI.banner('不屈：免死一次', 'heal'); break;
         case 'clear': A.play('heal'); UI.banner('房间清空', 'wave'); break;
@@ -345,10 +380,10 @@
     const inBattle = mode === 'battle' && S;
     const inRoom = mode === 'room' && S && !roomPanel && !S.room.over;        // 房间里没有打开面板时，房间才推进
     V.camera(dt, time, aim, none);
-    if (inBattle && !paused && !frozen) {
+    if (inBattle && !paused && !frozen && !confirming) {
       if (!S.over) tick(dt);
       else { endT -= dt; if (endT <= 0) { finishBattle(); return; } }
-    } else if (inRoom) tick(dt);
+    } else if (inRoom && !confirming) tick(dt);
     else if (mode === 'room' && S && S.room.over && !roomPanel) { roomDone(); return; }      // 限时玩法到点：结算
     const show = (mode === 'battle' || mode === 'room') && S;
     if (show) reproject();
@@ -385,10 +420,21 @@
   window.addEventListener('keydown', e => {
     if (e.repeat) return;
     const c = e.code;
+    // 改键捕获中：先接住这一下，别被确认框或暂停吞掉（Esc 是取消改键，不是暂停）
+    if (UI.capturing()) {
+      e.preventDefault();
+      const r = UI.bindKey(c);
+      if (r === 'cancel') { UI.toast('已取消改键'); go('chars'); }
+      else if (r === 'forbidden') UI.toast('这个键不能用来施法');
+      else if (r === 'dup') UI.toast('这个键已经绑给别的技能了');
+      else if (r === 'ok') { UI.toast('键位已保存'); go('chars'); }
+      return;
+    }
+    if (confirming) { if (c === 'Escape') closeConfirm(); return; }      // 确认框开着：只认 Esc（等同「取消」），其余按键一律不响应
     if (c === 'KeyM') { const s = Meta.save; s.mute = !s.mute; A.setMute(s.mute); Meta.persist(); UI.toast(s.mute ? '声音：关' : '声音：开'); return; }
     if (mode === 'room') {                                            // 房间：WASD 走动，空格互动；没有战斗技能
       if (roomPanel || !S || S.room.over) return;
-      if (c === 'Space') { roomInteract(); return; }
+      if (c === 'Space') { e.preventDefault(); roomInteract(); return; }
       if (c === 'KeyW' || c === 'KeyA' || c === 'KeyS' || c === 'KeyD') keys[c] = true;
       return;
     }
@@ -397,12 +443,13 @@
     if (/^Digit[0-7]$/.test(c)) { setLayer(+c.slice(5)); return; }
     if (paused || !S || S.over) return;
     if (c === 'KeyW' || c === 'KeyA' || c === 'KeyS' || c === 'KeyD') { keys[c] = true; return; }      // 移动
-    const k = { KeyQ: 'q', KeyE: 'w', KeyF: 'e', KeyR: 'r' }[c];      // 法术 Q / E / F（内部槽位 q / w / e），奥义 R
-    if (k) inp.hold[k] = true;                 // 按下：只预览范围，不释放
+    const k = keyMap()[c];                 // 法术 / 奥义：按当前角色的键位（默认 Shift / 空格 / F / R）
+    if (k && !e.ctrlKey && !e.metaKey && !e.altKey) { inp.hold[k] = true; e.preventDefault(); }   // 按下：只预览范围，不释放
   });
   window.addEventListener('keyup', e => {
     if (e.code in keys) keys[e.code] = false;
-    const k = { KeyQ: 'q', KeyE: 'w', KeyF: 'e', KeyR: 'r' }[e.code];
+    if (mode !== 'battle' || UI.capturing()) return;
+    const k = keyMap()[e.code];
     if (k && inp.hold[k]) { inp.hold[k] = false; inp.release.push(k); }   // 松手：释放
   });
   window.addEventListener('resize', () => { V.resize(); N.resize(); });

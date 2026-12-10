@@ -75,7 +75,9 @@ body.playing #scene { cursor: none; }
 
 /* 标题页与结算页 */
 .screen { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 40%, rgba(7, 5, 12, 0.5), rgba(7, 5, 12, 0.9)); }
-.panel { width: min(700px, 92vw); padding: 34px 40px 30px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
+.panel { position: relative; width: min(700px, 92vw); padding: 34px 40px 30px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
+/* 三选一弹窗右上角的角色形象 */
+.pick-portrait { position: absolute; top: 12px; right: 18px; width: 96px; height: 96px; pointer-events: none; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.6)); }
 .eyebrow { font-size: 12px; letter-spacing: 0.32em; color: var(--gold); }
 h1 { font-size: clamp(40px, 7vw, 68px); font-weight: 900; letter-spacing: 0.08em; line-height: 1.1; margin: 8px 0 12px; }
 h2 { font-size: 34px; font-weight: 900; letter-spacing: 0.08em; margin: 8px 0 4px; }
@@ -99,6 +101,15 @@ kbd { font: inherit; font-size: 12px; font-weight: 800; padding: 2px 8px; border
 #pause h2 { font-size: 30px; font-weight: 900; letter-spacing: 0.12em; }
 #pause .btn { font-size: 15px; }
 #pause .row { margin: 16px 0 0; }
+
+/* 游戏内确认框：盖在暂停面板和所有菜单之上；「取消」是主按钮，破坏性操作放在右边，避免误点 */
+#confirm { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(7, 5, 12, 0.8); }
+#confirm .panel { width: min(460px, 92vw); background: rgba(18, 13, 28, 0.98); }
+#confirm h2 { font-size: 26px; font-weight: 900; letter-spacing: 0.1em; }
+#confirm .lede { margin: 10px 0 0; }
+#confirm .row { margin: 24px 0 0; }
+.btn.danger { color: #ff8a93; border-color: rgba(255, 107, 124, 0.55); }
+.btn.danger:hover { background: rgba(255, 107, 124, 0.14); }
 
 /* ================= 第二版：菜单类界面、地图、卡片 ================= */
 #ui { position: fixed; inset: 0; pointer-events: none; overflow: auto; }
@@ -156,6 +167,9 @@ h3 { font-size: 13px; color: var(--gold); letter-spacing: 0.2em; margin: 14px 0 
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
 .col-btns { display: grid; gap: 10px; margin: 14px 0; }
 .btn.small { padding: 7px 14px; font-size: 13px; }
+/* 改键按钮：沿用 .btn.small / kbd 的样式，只额外做捕获状态 */
+.btn.small.capturing { outline: 2px solid var(--gold); outline-offset: 3px; animation: keyPulse 1.1s ease-in-out infinite; }
+@keyframes keyPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 207, 115, 0.55); } 50% { box-shadow: 0 0 0 10px rgba(255, 207, 115, 0); } }
 .btn.off { opacity: 0.35; cursor: default; }
 .empty { color: var(--muted); font-size: 14px; line-height: 1.8; padding: 18px 0; }
 .hint { font-size: 12px; color: var(--muted); margin: 6px 0; }
@@ -317,6 +331,8 @@ i.ico.empty { border: 1px dashed var(--line-strong); border-radius: 8px; }
 .codex-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .codex-table td { padding: 4px 0; border-bottom: 1px dashed var(--line); }
 .codex-table td:first-child { color: var(--muted); width: 120px; }
+/* 表头要跟下面的数值左对齐：浏览器默认 th 居中，不改的话整行表头会比数值右移一截 */
+.codex-table th { padding: 4px 0; text-align: left; vertical-align: top; }
 .codex-mech { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.8; color: #d8d0e2; }
 .codex-skill { list-style: none; padding-left: 0; }
 .codex-skill li { margin-bottom: 4px; }

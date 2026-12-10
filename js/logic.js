@@ -18,10 +18,11 @@
     const h = {
       id: idx, charId: mem.charId, el: C.el, isLeader: idx === 0, st: mem.st, hp: mem.hp, maxHp: mem.hpMax,
       x: (idx - (n - 1) / 2) * 2.4, d: CFG.PLAYER_START, fx: 0, fd: 1, vx: 0, vd: 0, moving: false, r: CFG.PLAYER_R, h: 1.9, y: 0, alive: true, aimId: 0,
-      energy: 0, sp: CFG.SP_MAX, spT: 0, charge: 0, charging: false, denied: false, fireT: 0, shotN: 0, reviveUsed: false, shield: 0, cdHasteT: 0, hasteT: 0, rmbBuffT: 0,
+      energy: 0, sp: CFG.SP_MAX, spT: 0, charge: 0, charging: false, denied: false, fireT: 0, shotN: 0, twinLock: false, reviveUsed: false, shield: 0, cdHasteT: 0, hasteT: 0, rmbBuffT: 0,
       atkBuff: 0, atkBuffT: 0, critBuff: 0, critBuffT: 0, elBuff: 0, elBuffT: 0, afterUlt: 0, afterUltT: 0, vuln: 0, vulnT: 0, slow: 0, slowT: 0, guard: 0, guardT: 0,
       cd: { q: 0, w: 0, e: 0 }, cdMax: { q: 1, w: 1, e: 1 }, skills: Object.assign({ lmb: 1, rmb: 1, q: 0, w: 0, e: 0 }, mem.skills),
       lmbHits: 0, queue: [], fields: [], castK: null, pdots: [],
+      qT: 0, qHealOnHit: 0, qDot: 0, spinT: 0, spinTick: 0, spinK: null, dashT: 0, dashHaste: 0, blinkCritT: 0, wardT: 0, wardDmg: 0, flurry: null, dsN: 0, shieldSrc: null, mvx: 0, mvd: 0,
       inp: { aim: null, move: { x: 0, d: 0 }, fire: false, alt: false, skills: [], ult: false, hold: {}, release: [] },
       ai: null,
     };
@@ -42,7 +43,7 @@
       aimId: 0, aimPt: null, aimShape: null, preview: null, aimKey: null,
       enemies: [], nextId: 1, pending: [], spawnT: 0.5, toSpawn: 0, elitesLeft: 0, addsT: 0, bossId: 0, listI: 0,
       kills: 0, dealt: 0, taken: 0, shots: 0, fx: [],
-      eshots: [], zones: [], pshots: [],          // 敌人的弹道、延迟落点、角色的子弹
+      eshots: [], zones: [], pshots: [], swings: [], hazards: [],          // 敌人的弹道、延迟落点、角色的子弹、这一帧的近战挥击、首领模组的预警
       hpScale: spec.hpScale || 1, hpScaleN: spec.hpScaleN || 1, atkScale: spec.atkScale || 1,      // 队伍越大，怪越硬、越痛（一个人时都是 1）
     };
     S.p = S.heroes[0];
@@ -61,7 +62,7 @@
     const st = p.st, dmg = Object.assign({}, st.dmg);
     if (p.elBuff) dmg[p.el] += p.elBuff;
     return { level: st.level, atk: st.atk * (1 + p.atkBuff), def: st.def, critRate: st.critRate + p.critBuff, critDmg: st.critDmg, breakEffect: st.breakEffect, ehr: st.ehr, eres: st.eres,
-      dmg, allDmg: st.allDmg + p.afterUlt, spd: st.spd * (1 - p.slow) };
+      dmg, allDmg: st.allDmg + p.afterUlt + (p.wardT > 0 ? p.wardDmg : 0), spd: st.spd * (1 - p.slow) };
   }
   /** 技能等级加成：1 级以上每级 +6% 伤害（遗物「熟能生巧」可以再提高）。 */
   function lvl(p, slot) { return 1 + Math.max(0, p.skills[slot] - 1) * (G.SKILL_LV_DMG + p.st.m.levelBonus); }
@@ -83,10 +84,42 @@
   }
   function gainEnergy(p, n) { p.energy = Math.min(p.st.energyMax, p.energy + n * p.st.err); }
   function heal(S, p, pct) {
-    pct *= 1 - Math.min(0.9, p.st.m.healDown || 0);                 // 异变：治疗效果降低
-    const before = p.hp;
-    p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * pct));
+    const m = p.st.m;
+    pct *= (1 + m.heal) * (1 - Math.min(0.9, m.healDown || 0));    // 治疗量加成；异变：治疗效果降低
+    const before = p.hp, amt = Math.round(p.maxHp * pct);
+    p.hp = Math.min(p.maxHp, before + amt);
     if (p.hp > before) S.fx.push({ type: 'heal', amount: p.hp - before, hero: p.id });
+    if (m.healOverflow > 0 && amt > p.maxHp - before) grantShield(S, p, (amt - (p.maxHp - before)) * m.healOverflow, p);      // 溢流：溢出量变护盾
+  }
+  /** 给某人加护盾。src 是谁给的（护盾破裂时的效果算在给的人头上）。 */
+  function grantShield(S, p, amt, src) {
+    amt = Math.round(amt * (1 + p.st.m.shieldPct));
+    if (!(amt > 0)) return;
+    p.shield += amt; p.shieldSrc = src || p;
+    S.fx.push({ type: 'ward', hero: p.id, dur: 0.6, el: p.el });
+  }
+  /** 生命比例最低的队友（可以是自己）；都倒下了返回 null。 */
+  function lowestAlly(S, self) {
+    let best = null, br = 2;
+    for (const h of S.heroes) { if (!h.alive) continue; const r = h.hp / h.maxHp + (h === self ? 0.001 : 0); if (r < br) { br = r; best = h; } }
+    return best;
+  }
+  /** 净化：清掉身上的持续伤害。 */
+  function cleanse(p) { p.pdots.length = 0; }
+  /** 引爆：让敌人身上的持续伤害立刻结算一遍（mul 是结算几次）。 */
+  function detonate(S, h, e, mul) {
+    const m = h.st.m;
+    for (const d of e.dots.slice()) {
+      const dmg = ST.dotDamage(pstats(h), e, d.type, d.stacks, m.dotDmg) * mul;
+      e.hp -= dmg; S.dealt += dmg;
+      S.fx.push({ type: 'dot', id: e.id, amount: dmg, el: G.DOT[d.type].el, x: e.x, y: e.y + e.h * 0.7, d: e.d, headLift: e.h * 0.3 + 0.25 });
+      if (e.hp <= 0) { kill(S, h, e, G.DOT[d.type].el, false); break; }
+    }
+  }
+  /** 从 (px, pd) 看，e 是不是背对着我们（背击判定）。 */
+  function isBehind(x, d, e) {
+    const dx = x - e.x, dd = d - e.d, L = Math.hypot(dx, dd) || 1;
+    return (dx * (e.fx || 0) + dd * (e.fd || 0)) / L < -0.2;
   }
 
   // ---------------------------------------------------------------- 敌人
@@ -105,7 +138,9 @@
       hp, maxHp: hp, atk, def: Math.round((200 + 10 * L) * (T.defMul || 1)), spd: T.spd * (1 + 0.002 * S.depth), r: T.r, h: T.h, ph: S.rnd.range(0, 6.28), age: 0,
       tough: T.tough, tmax: T.tough, broken: false, stun: 0, stunMax: 0, frozen: false, slowT: 0, slow: 0, dots: [], vuln: 0, defShred: 0, defShredT: 0,
       weak, res, eres: T.tier === 'normal' ? 0 : T.tier === 'elite' ? 0.2 : 0.4, ehr: 0, critRate: 0, critDmg: 0, dmgRed: 0,
-      flash: 0, wind: 0, atkT: T.atkEvery * 0.8, dead: false, walking: true, engaged: false, enraged: false, skillT: 8,
+      flash: 0, wind: 0, atkT: T.atkEvery * 0.8, dead: false, walking: true, engaged: false, enraged: false,
+      phase: 0, modT: 5 + S.rnd() * 2, modI: 0,          // 首领：已转了几个阶段、下一个模组什么时候放、轮到第几个模组
+      fx: 0, fd: -1, markT: 0, markVuln: 0,          // 朝向（指向它现在的目标，背击判定用）、风痕标记
       buff: 1, owner: 0, dashing: 0, auraT: S.rnd.range(0.5, 3), broodT: T.spawn ? T.spawn.every * (0.5 + S.rnd() * 0.5) : 0,
       dashT: T.dash || T.blink ? (T.dash || T.blink).every * S.rnd() * 0.6 : 0,      // 第一次冲锋 / 闪烁来得早一些
       castT: T.cast ? T.cast.every * (0.6 + S.rnd() * 0.6) : 0,
@@ -180,6 +215,7 @@
     const m = h.st.m;
     let boost = o.boost || 0;
     if (e.stun > 0) boost += m.vsStunned;
+    if (e.markT > 0) boost += e.markVuln;                                          // 风痕标记：被标记的敌人受到的伤害提高
     if (m.vsShear && shearStacks(e) >= 5 + m.dotStacks) boost += m.vsShear;
     if (m.vsNormal && e.tier === 'normal') boost -= m.vsNormal;                              // 异变：对普通怪伤害降低
     if (m.lowHpPenalty && h.hp < h.maxHp * 0.3) boost -= m.lowHpPenalty;                     // 异变：残血时伤害降低
@@ -255,6 +291,7 @@
     const cap = (type === 'shear' ? 5 : 1) + m.dotStacksOn + m.dotStacks;
     d.stacks = Math.min(cap, d.stacks + add);
     d.t = 4 * (1 + m.dotDur);
+    if (m.dotShield > 0 && type === EL[h.el].dot && h.alive && h.dsN < 10) { h.dsN += 1; grantShield(S, h, h.maxHp * m.dotShield, h); }      // 灼甲：最多攒 10 层
   }
   /** 控制（眩晕 / 冻结）。首领时长打四折。 */
   function cc(S, h, e, type, chance, dur) {
@@ -276,33 +313,79 @@
 
   // ---------------------------------------------------------------- 轻击与重击
   /** 轻击：发射一颗飞得很快的子弹。沿途碰到的怪都受伤；打到瞄准的那只后停下，没瞄准目标就飞到射程尽头。 */
+  /** 出手放慢后，按「次」触发的东西按节奏系数折算：每 N 击变成每 N×pace 击（最少 1 击）。 */
+  const per = (B, n) => Math.max(1, Math.round(n * (B.pace || 1)));
+
   function fireBasic(S, h, dir, aim, target) {
     const C = G.CHARS[h.charId], m = h.st.m, B = C.basic;
     S.shots++;
     if (m.lmbFizzle > 0 && S.rnd() < m.lmbFizzle) { S.fx.push({ type: 'fizzle', hero: h.id }); return; }      // 异变·不稳：哑火
     h.shotN++; h.lmbHits++;
     selfHurt(S, h, ((m.lmbHpCost || 0) + (m.castHpCost || 0)) * 0.3);
-    const nth = m.lmbNth > 0 && h.lmbHits % Math.round(m.lmbNth) === 0;      // 碎冰棱：每第 N 发
+    const nth = m.lmbNth > 0 && h.lmbHits % per(B, m.lmbNth) === 0;         // 碎冰棱：每第 N 发
     let mult = B.mult * lvl(h, 'lmb') * (1 + m.lmbDmg) * (h.rmbBuffT > 0 ? 1 + m.rmbToLmb : 1);
-    if (m.basicExtraMult && h.shotN % 5 === 0) mult *= 1 + m.basicExtraMult;
+    if (m.basicExtraMult && h.shotN % per(B, 5) === 0) mult *= 1 + m.basicExtraMult;
     if (nth) mult *= 1 + m.lmbNthMult;
     const tough = B.tough * (1 + m.lmbTough), fan = Math.round(m.lmbFan + m.lmbCount), range = CFG.BASIC_RANGE * (1 + m.lmbRange);
+    if (B.kind === 'melee') return meleeSwing(S, h, dir, mult, fan);
     // 疾风连矢 / 增殖：向两侧多射几支
     for (let b = 0; b <= fan; b++) {
       const r = b === 0 ? dir : rot(dir, (b % 2 ? 1 : -1) * Math.ceil(b / 2) * 0.13);
       S.pshots.push({ h, el: h.el, x: h.x, d: h.d, y: 1.15, vx: r.x * CFG.BASIC_SPEED, vd: r.d * CFG.BASIC_SPEED, r: 0.35, life: range / CFG.BASIC_SPEED, targetId: b === 0 && target ? target.id : 0, mult, tough, nth, done: [] });
       S.fx.push({ type: 'shot', heavy: false, hero: h.id });
     }
-    if (m.lmbCdr > 0 && h.lmbHits % 12 === 0) for (const k of 'qwe') h.cd[k] = Math.max(0, h.cd[k] - m.lmbCdr);     // 回响
-    if (m.lmbTwin > 0 && S.rnd() < m.lmbTwin) h.fireT = Math.min(h.fireT, 0.03);                                     // 双生：立刻补一发
-    if (m.autoChain > 0 && h.lmbHits % Math.round(m.autoChain) === 0 && h.skills.e > 0) cast(S, h, 'e', dir, aim, true, true);   // 过载：自动触发一次连锁闪电，不进冷却
+    if (m.lmbCdr > 0 && h.lmbHits % per(B, 12) === 0) for (const k of 'qwe') h.cd[k] = Math.max(0, h.cd[k] - m.lmbCdr);     // 回响
+    const twin = h.twinLock ? 0 : m.lmbTwin;                                                  // 双生：立刻补一发（补的那一发不再双生，免得一串连下去）
+    h.twinLock = false;
+    if (twin > 0 && S.rnd() < twin) { h.twinLock = true; h.fireT = Math.min(h.fireT, 0.03); }
+    if (m.autoChain > 0 && h.lmbHits % per(B, m.autoChain) === 0 && h.skills.e > 0) cast(S, h, 'e', dir, aim, true, true);   // 过载：自动触发一次连锁闪电，不进冷却
+  }
+  /** 近战轻击：不发射子弹，直接结算身前扇形里的所有敌人。每第 N 击是强化一击（烬的重锤 / 岚的终结刺）。 */
+  function meleeSwing(S, h, dir, mult, fan) {
+    const m = h.st.m, B = G.CHARS[h.charId].basic, el = h.el;
+    const every = Math.max(1, Math.round(m.nthEvery || B.nth || 0)), heavy = every > 0 && h.lmbHits % every === 0;
+    const range = (heavy && B.nthRange ? B.nthRange : B.range) * (1 + m.lmbRange) + fan * 0.3, half = B.half + fan * 0.12;      // 增殖 / 不稳：近战改为挥得更远更宽
+    const hm = heavy ? mult * (1 + (B.nthMult || 0) + m.nthMult) : mult;
+    for (const e of inCone(S, h.x, h.d, dir.x, dir.d, range, half)) meleeHit(S, h, e, hm, heavy);
+    S.swings.push({ h, x: h.x, d: h.d, dx: dir.x, dd: dir.d, range, half, heavy });      // 房间玩法（木桩）也要判这一挥
+    S.fx.push({ type: 'swing', hero: h.id, el, x: h.x, d: h.d, dx: dir.x, dd: dir.d, range, half, heavy });
+    if (heavy) {
+      const cx = h.x + dir.x * 1.6, cd = h.d + dir.d * 1.6;
+      S.fx.push({ type: 'shock', x: cx, d: cd, r: range, el });
+      if (m.nthSp > 0) h.spT += m.nthSp * CFG.SP_REGEN;                                // 背刺本能：重击回技力
+      if (m.nthLava > 0) h.fields.push({ t0: S.t, dur: m.nthLava, x: cx, d: cd, r: 2.4, circle: true, mult: mult * m.nthLavaMult, el, tough: 0, slow: 0, knock: 0, tick: 0.5, dot: 1 });   // 锻锤余震
+    }
+    if (m.lmbCdr > 0 && h.lmbHits % per(B, 12) === 0) for (const k of 'qwe') h.cd[k] = Math.max(0, h.cd[k] - m.lmbCdr);     // 回响
+    const twin = h.twinLock ? 0 : m.lmbTwin;                                                  // 双生：立刻补一击（补的那一击不再双生）
+    h.twinLock = false;
+    if (twin > 0 && S.rnd() < twin) { h.twinLock = true; h.fireT = Math.min(h.fireT, 0.03); }
+    if (m.autoChain > 0 && h.lmbHits % per(B, m.autoChain) === 0 && h.skills.e > 0) cast(S, h, 'e', dir, { x: h.x + dir.x, d: h.d + dir.d }, true, true);   // 过载
+  }
+  /** 近战一击打到一只怪身上。 */
+  function meleeHit(S, h, e, mult, heavy) {
+    const m = h.st.m, B = G.CHARS[h.charId].basic, el = h.el;
+    const back = !!B.back && isBehind(h.x, h.d, e);
+    if (m.basicCritVsCc && e.stun > 0) { h.critBuff = Math.max(h.critBuff, m.basicCritVsCc); h.critBuffT = 2; }
+    hit(S, h, e, { mult, el, kind: 'hit', tough: B.tough * (1 + m.lmbTough), stop: CFG.STOP_BOLT, src: 'basic', sfx: 'sweep',
+      boost: e.tier !== 'normal' ? m.lmbElite : 0, forceCrit: back || (heavy && !!B.nthCrit) || h.dashT > 0 || h.blinkCritT > 0, critDmgAdd: back ? m.backCrit : 0 });
+    gainEnergy(h, (CFG.ENERGY.basic + m.lmbEnergy) * (B.energy != null ? B.energy : 1));
+    if (B.heal) heal(S, h, B.heal);                                             // 双刃连刺：命中回血
+    if (e.dead) { if (m.lmbKill) heal(S, h, m.lmbKill); return; }
+    if (heavy && B.nthDot) applyDot(S, h, e, EL[el].dot, 1);
+    if ((B.dot || 0) + m.basicDot + m.lmbFx > 0) applyDot(S, h, e, EL[el].dot, (B.dot || 0) + m.basicDot + m.lmbFx);
+    if (heavy && B.nthKnock) knock(S, h, e, B.nthKnock);
+    if (h.qT > 0) {                                                              // 熔火护体：期间命中回血并叠灼烧
+      if (h.qHealOnHit > 0) heal(S, h, h.qHealOnHit / (B.pace || 1));                         // 出手放慢后按节奏折算
+      if (h.qDot > 0) applyDot(S, h, e, EL[el].dot, h.qDot);
+    }
   }
   /** 一颗子弹碰到一只怪：结算伤害和轻击的各种附加效果。 */
   function basicHit(S, s, e) {
     const h = s.h, m = h.st.m, C = G.CHARS[h.charId], B = C.basic, el = h.el;
     if (m.basicCritVsCc && e.stun > 0) { h.critBuff = Math.max(h.critBuff, m.basicCritVsCc); h.critBuffT = 2; }
     hit(S, h, e, { mult: s.mult, el, kind: 'hit', tough: s.tough, stop: CFG.STOP_BOLT, src: 'basic', boost: e.tier !== 'normal' ? m.lmbElite : 0 });
-    gainEnergy(h, CFG.ENERGY.basic + m.lmbEnergy);
+    gainEnergy(h, (CFG.ENERGY.basic + m.lmbEnergy) * (B.energy != null ? B.energy : 1));      // 出手快的角色按系数折算回能
+    if (B.heal) { const amt = B.heal * (1 + m.lmbHeal), t = lowestAlly(S, h); heal(S, h, amt); if (t && t !== h) heal(S, t, amt); }      // 冰晶霰弹：奶自己 + 血最少的队友
     if (e.dead) { if (m.lmbKill) heal(S, h, m.lmbKill); return; }
     if (s.nth && m.lmbNthFreeze) cc(S, h, e, 'freeze', 1, m.lmbNthFreeze);
     if ((B.dot || 0) + m.basicDot + m.lmbFx > 0) applyDot(S, h, e, EL[el].dot, (B.dot || 0) + m.basicDot + m.lmbFx);
@@ -337,7 +420,7 @@
     S.pshots = keep;
   }
   /** 重击：消耗 1 技力，蓄力越久越长、越宽、越痛；蓄满可触发魂印 / 强化的额外效果。 */
-  function fireSkill(S, h, dir, c) {
+  function fireSkill(S, h, dir, c, aim) {
     const p = h, C = G.CHARS[h.charId], m = p.st.m, K = C.skill, el = h.el;
     S.shots++;
     selfHurt(S, h, (m.rmbHpCost || 0) + (m.castHpCost || 0));
@@ -345,6 +428,9 @@
     const beams = 1 + (full ? Math.round(m.skillBeams + m.rmbCount) : 0);
     const mult = (K.mult[0] + (K.mult[1] - K.mult[0]) * c) * lvl(p, 'rmb') * (1 + m.skillDmg + m.rmbDmg);
     const tough = (K.tough[0] + (K.tough[1] - K.tough[0]) * c) * (1 + m.rmbTough);
+    if (K.kind === 'slam') return skillSlam(S, p, dir, c, mult, tough);
+    if (K.kind === 'blink') return skillBlink(S, p, dir, c, mult, tough);
+    if (K.kind === 'link') return skillLink(S, p, dir, c, mult, tough, aim);
     for (let b = 0; b < beams; b++) {
       const r = b === 0 ? dir : rot(dir, (b % 2 ? 1 : -1) * Math.ceil(b / 2) * 0.09);
       const list = inLine(S, p.x, p.d, r.x, r.d, beamLen(c), beamW(p, c)), lastE = list[list.length - 1];
@@ -368,6 +454,116 @@
     if (p.st.flags.ember4) { p.elBuff = 0.1; p.elBuffT = 3; }
   }
 
+  /** 裂地锤（烬）：蓄得越久落点越远、范围越大；砸地眩晕并击退。 */
+  function skillSlam(S, p, dir, c, mult, tough) {
+    const m = p.st.m, K = G.CHARS[p.charId].skill, el = p.el, sh = slamShape(S, p, dir, c);
+    p.castK = 'rmb';
+    const delay = 0.18, K2 = { fx: 'blast', cc: K.cc, dot: (K.dot || 0) + m.skillDot + m.rmbFx };
+    S.pending.push({ t: S.t + delay, x: sh.x, d: sh.d, r: sh.r, mult, tough, el, K: K2, isUlt: false, pull: 0, h: p, knock: K.knock });
+    S.fx.push({ type: 'meteor', x: sh.x, d: sh.d, delay, el, r: sh.r, vortex: false });
+    for (let i = 1; i <= Math.round(m.slamWave); i++) S.pending.push({ t: S.t + delay + i * 0.22, x: sh.x, d: sh.d, r: sh.r + i * 1.6, mult: mult * m.slamWaveMult, tough: 0, el, K: { fx: 'slam' }, isUlt: false, pull: 0, h: p, shock: true });   // 裂地余波
+    gainEnergy(p, (K.energy || CFG.ENERGY.skill) + m.rmbEnergy);
+    if (m.rmbTwin > 0 && S.rnd() < m.rmbTwin) p.queue.push({ t: S.t + 0.18, k: 'rmb', charge: c });
+    if (p.st.flags.ember4) { p.elBuff = 0.1; p.elBuffT = 3; }
+    p.castK = null;
+  }
+  /** 影袭（岚）：瞬移到目标背后，落地一击并叠风化。没有目标就纯位移。 */
+  function skillBlink(S, p, dir, c, mult, tough) {
+    const m = p.st.m, K = G.CHARS[p.charId].skill, el = p.el, reach = K.reach * (1 + m.rmbRange) * (0.5 + 0.5 * c);
+    const tgt = blinkTarget(S, p, dir, reach);
+    p.castK = 'rmb';
+    const L = tgt ? Math.hypot(tgt.x - p.x, tgt.d - p.d) || 1 : 1, ux = tgt ? (tgt.x - p.x) / L : dir.x, ud = tgt ? (tgt.d - p.d) / L : dir.d;
+    const back = tgt ? tgt.r + p.r + 0.15 : 0, bx = tgt ? (tgt.fx || ux) : ux, bd = tgt ? (tgt.fd || ud) : ud;
+    const nx = clampX(tgt ? tgt.x - bx * back : p.x + ux * reach * 0.8), nd = clampD(tgt ? tgt.d - bd * back : p.d + ud * reach * 0.8);
+    S.fx.push({ type: 'teleport', hero: p.id, el, fx: p.x, fy: 1, fd: p.d, x: nx, y: 1, d: nd });
+    p.x = nx; p.d = nd;
+    if (tgt) {
+      hit(S, p, tgt, { mult, el, kind: 'hit', heavy: true, tough, stop: CFG.STOP_HEAVY, src: 'charged', sfx: 'sweep', forceCrit: true, critDmgAdd: m.backCrit + m.skillCritDmg, boost: tgt.tier !== 'normal' ? m.rmbElite : 0 });
+      if (!tgt.dead) applyDot(S, p, tgt, EL[el].dot, 1, Math.max(0, (K.stacks || 1) - 1 + m.skillDot));
+      if (m.blinkCrit > 0) p.blinkCritT = m.blinkCrit;                                           // 残影：落地后必定暴击
+      if (K.guard) { p.guard = Math.max(p.guard, K.guard); p.guardT = K.guardDur; }               // 影袭：落地后短暂减伤
+      if (tgt.dead && m.blinkReset > 0) p.queue.push({ t: S.t + 0.15, k: 'rmb', charge: c });   // 连环影袭：击杀后立刻再来一次
+    }
+    if (m.blinkFree > 0) p.sp = Math.min(CFG.SP_MAX, p.sp + 1 + (m.rmbSpCost || 0));            // 连环影袭：不再消耗技力
+    gainEnergy(p, (K.energy || CFG.ENERGY.skill) + m.rmbEnergy);
+    if (m.rmbTwin > 0 && S.rnd() < m.rmbTwin) p.queue.push({ t: S.t + 0.18, k: 'rmb', charge: c });
+    if (p.st.flags.ember4) { p.elBuff = 0.1; p.elBuffT = 3; }
+    p.castK = null;
+  }
+  /** 寒霜锁链（凛）：链式冰枪，命中第一个敌人后沿敌群传导，每次传导给生命最低的队友加护盾。 */
+  function skillLink(S, p, dir, c, mult, tough, aim) {
+    const m = p.st.m, K = G.CHARS[p.charId].skill, el = p.el;
+    const reach = 16 * (1 + m.rmbRange), jumps = (K.jumps + m.linkJumps + Math.round(m.rmbCount)) * (m.eDouble > 0 ? 2 : 1), radius = K.radius * (1 + m.eRange);
+    const list = chainList(S, p.x, p.d, aim, dir, reach, radius, jumps);
+    p.castK = 'rmb';
+    const pts = list.map(e => [e.x, e.y + e.h * 0.55, -e.d]);
+    for (let j = 0; j < list.length; j++) {
+      const e = list[j];
+      hit(S, p, e, { mult: mult * Math.pow(K.falloff, j), el, kind: 'hit', heavy: true, tough, stop: CFG.STOP_HEAVY, src: 'charged', sfx: 'chain', critAdd: c >= 1 ? m.skillCrit : 0, critDmgAdd: m.skillCritDmg, boost: e.tier !== 'normal' ? m.rmbElite : 0 });
+      if (!e.dead && (K.dot || 0) + m.skillDot + m.rmbFx > 0) applyDot(S, p, e, EL[el].dot, (K.dot || 0) + m.skillDot + m.rmbFx);
+      if (K.shield) { const t = lowestAlly(S, p); if (t) { grantShield(S, t, t.maxHp * K.shield, p); if (m.linkCleanse > 0) cleanse(t); } }      // 冰封链接：顺便净化
+    }
+    if (list.length) { S.fx.push({ type: 'chain', pts, el }); p.rmbBuffT = 3; }
+    gainEnergy(p, (K.energy || CFG.ENERGY.skill) + m.rmbEnergy);
+    if (m.rmbTwin > 0 && S.rnd() < m.rmbTwin) p.queue.push({ t: S.t + 0.18, k: 'rmb', charge: c });
+    if (p.st.flags.ember4) { p.elBuff = 0.1; p.elBuffT = 3; }
+    p.castK = null;
+  }
+  /** 弹射链：从准星压着的敌人（没压着就沿方向找最近的）起，在 radius 内逐个往后跳。 */
+  function chainList(S, px, pd, aim, dir, reach, radius, jumps) {
+    let cur = null, bd = 1e9;
+    for (const e of S.enemies) {
+      if (e.dead || Math.hypot(e.x - px, e.d - pd) - e.r > reach) continue;
+      if (aim) { const ad = Math.hypot(e.x - aim.x, e.d - aim.d); if (ad <= e.r + CFG.PICK_R + 0.6 && ad < bd) { bd = ad; cur = e; } }
+    }
+    if (!cur) cur = inLine(S, px, pd, dir.x, dir.d, reach, 0.8)[0] || null;
+    const list = [];
+    for (let j = 0; j < jumps && cur; j++) {
+      list.push(cur);
+      let next = null, nd = radius * radius;
+      for (const e of S.enemies) { if (e.dead || list.includes(e)) continue; const d2 = (e.x - cur.x) ** 2 + (e.d - cur.d) ** 2; if (d2 < nd) { nd = d2; next = e; } }
+      cur = next;
+    }
+    return list;
+  }
+  /** 影袭此刻能闪到谁：施法距离内、最贴近准星方向的那只。 */
+  function blinkTarget(S, h, dir, reach) {
+    let best = null, bd = 1e9;
+    for (const e of S.enemies) {
+      if (e.dead) continue;
+      const dx = e.x - h.x, dd = e.d - h.d, L = Math.hypot(dx, dd);
+      if (L - e.r > reach) continue;
+      const s = L - (L < 0.01 ? 1 : (dx * dir.x + dd * dir.d) / L) * 2;
+      if (s < bd) { bd = s; best = e; }
+    }
+    return best;
+  }
+  function slamShape(S, h, dir, c) {
+    const m = h.st.m, K = G.CHARS[h.charId].skill, reach = K.reach * (1 + m.rmbRange), dist = 1.2 + (reach - 1.2) * c;
+    const sh = { k: 'rmb', type: 'point', px: h.x, pd: h.d, dx: dir.x, dd: dir.d, range: reach, x: clampX(h.x + dir.x * dist), d: clampD(h.d + dir.d * dist), r: (K.r0 + (K.r1 - K.r0) * c) * (1 + m.rmbRange), half: 0, hits: [] };
+    sh.hits = inCircle(S, sh.x, sh.d, sh.r);
+    return sh;
+  }
+  function blinkShape(S, h, dir, c) {
+    const m = h.st.m, K = G.CHARS[h.charId].skill, reach = K.reach * (1 + m.rmbRange) * (0.5 + 0.5 * c), tgt = blinkTarget(S, h, dir, reach);
+    const sh = { k: 'rmb', type: 'point', px: h.x, pd: h.d, dx: dir.x, dd: dir.d, range: reach, x: tgt ? tgt.x : clampX(h.x + dir.x * reach), d: tgt ? tgt.d : clampD(h.d + dir.d * reach), r: 1.2, half: 0, hits: tgt ? [tgt] : [] };
+    return sh;
+  }
+  function linkShape(S, h, dir, c, aim) {
+    const m = h.st.m, K = G.CHARS[h.charId].skill, reach = 16 * (1 + m.rmbRange);
+    const sh = { k: 'rmb', type: 'chain', px: h.x, pd: h.d, dx: dir.x, dd: dir.d, range: reach, x: h.x, d: h.d, r: 0, half: 0, hits: [] };
+    sh.hits = chainList(S, h.x, h.d, aim, dir, reach, K.radius * (1 + m.eRange), K.jumps + m.linkJumps + Math.round(m.rmbCount));
+    return sh;
+  }
+  /** 重击此刻的作用范围（按角色的重击类型）。 */
+  function skillShape(S, h, dir, c, aim) {
+    const K = G.CHARS[h.charId].skill;
+    if (K.kind === 'slam') return slamShape(S, h, dir, c);
+    if (K.kind === 'blink') return blinkShape(S, h, dir, c);
+    if (K.kind === 'link') return linkShape(S, h, dir, c, aim);
+    return beamShape(S, h, dir, c);
+  }
+
   // ---------------------------------------------------------------- 法术与奥义
   function cast(S, h, k, dir, aim, again, free) {
     h.castK = k;
@@ -386,7 +582,6 @@
       if (m.vulnAfterUlt) { p.vuln = Math.max(p.vuln, m.vulnAfterUlt); p.vulnT = 8; }                 // 异变·时蚀
       selfHurt(S, p, (m.rHpCost || 0) + (m.castHpCost || 0));
       if (m.cdHaste) p.cdHasteT = 6;                                                               // 万雷：冷却流逝翻倍
-      if (m.ultFreezeAll) for (const e of S.enemies) if (!e.dead) cc(S, h, e, 'freeze', 1, m.ultFreezeAll);   // 绝对零度
       if (m.dmgAfterUlt) { p.afterUlt = m.dmgAfterUlt; p.afterUltT = 6; }
       if (m.ultRefresh) for (const q of 'qwe') p.cd[q] = 0;                                   // 回流
       if (m.ultRefund) gainEnergy(p, m.ultRefund);                                                  // 回能：施放后返还能量
@@ -473,6 +668,95 @@
         if (!again) for (let w = 1; w * 0.4 <= m.eRain; w++) p.queue.push({ t: S.t + w * 0.4, k, again: true });      // 暴风雪 / 火雨
         break;
       }
+      case 'buff': {                                   // 熔火护体：护盾 + 减伤，期间近战命中回血并叠灼烧
+        const dur = K.dur + m.qDur;
+        p.qT = dur; p.qHealOnHit = K.healOnHit + m.qHeal; p.qDot = K.dot;
+        grantShield(S, p, p.maxHp * (K.shield + m.qShield), p);
+        p.guard = Math.max(p.guard, K.guard); p.guardT = dur;
+        S.fx.push({ type: 'ward', hero: p.id, dur, el });
+        break;
+      }
+      case 'spin': {                                   // 余烬旋风：贴身旋转若干秒，每跳一次（期间照常走动）
+        p.spinT = K.dur + m.spinDur; p.spinTick = 0; p.spinK = K;
+        break;
+      }
+      case 'pull': {                                   // 熔核牵引：把周围的敌人拉到身前，并让它们的灼烧立刻结算一次
+        for (const e of A.list) {
+          n++;
+          hit(S, h, e, Object.assign({}, opt, { sfx: 'vortex', mult, boost: e.tier !== 'normal' ? m.eElite : 0 }));
+          if (e.dead) { if (m.eKill) heal(S, h, m.eKill); continue; }
+          if (e.tier !== 'boss') {
+            const dx = p.x - e.x, dd = p.d - e.d, L = Math.hypot(dx, dd) || 1, s = Math.max(0, L - (e.r + p.r + 0.4));
+            e.x = clampX(e.x + dx / L * s); e.d = clampD(e.d + dd / L * s);
+          }
+          if (m.pullStun > 0) cc(S, h, e, 'stun', 1, m.pullStun);
+          if (K.detonate) detonate(S, h, e, 1);
+        }
+        S.fx.push({ type: 'shock', x: p.x, d: p.d, r: sh.r, el });
+        break;
+      }
+      case 'mark': {                                   // 风痕标记：范围内的敌人受到的伤害提高
+        const dur = K.dur + m.markDur;
+        for (const e of A.list) { n++; e.markT = dur; e.markVuln = K.vuln + m.markVuln; S.fx.push({ type: 'markfx', id: e.id, dur }); }
+        break;
+      }
+      case 'dash': {                                   // 疾风步：朝移动方向冲刺，之后攻速提高、必定暴击
+        const has = p.mvx || p.mvd, L = has ? Math.hypot(p.mvx, p.mvd) : 1, ux = has ? p.mvx / L : dir.x, ud = has ? p.mvd / L : dir.d;
+        const ox = p.x, od = p.d;
+        p.x = U.clamp(p.x + ux * K.dist, -HW + p.r, HW - p.r); p.d = U.clamp(p.d + ud * K.dist, p.r, AR.D - p.r);
+        S.fx.push({ type: 'teleport', hero: p.id, el, fx: ox, fy: 1, fd: od, x: p.x, y: 1, d: p.d });
+        p.dashT = K.dur; p.dashHaste = K.haste;
+        if (K.guard) { p.guard = Math.max(p.guard, K.guard); p.guardT = K.dur; }
+        if (m.dashEcho > 0) S.pending.push({ t: S.t + 1, x: ox, d: od, r: 4, mult: 0, tough: 0, el, K: { fx: 'nova', mark: 1 }, isUlt: false, pull: 0, h });   // 残影：1 秒后原地爆炸并标记
+        break;
+      }
+      case 'flurry': {                                 // 千刃乱舞：自身周围连斩若干次，最后一击引爆风化
+        p.flurry = { n: K.hits + Math.round(m.eCount), t: 0, gap: K.gap, r: K.radius * (1 + m.eRange), mult, tough, el, det: K.detonate };
+        break;
+      }
+      case 'reap': {                                   // 风暴收割：逐个瞬移斩击被标记的敌人，每击杀一个刷新 Q 和 E
+        const marked = S.enemies.filter(e => !e.dead && e.markT > 0), list = (marked.length ? marked : A.list).slice(0, K.max);
+        let kills = 0;
+        for (const e of list) {
+          n++;
+          const L = Math.hypot(e.x - p.x, e.d - p.d) || 1, nx = clampX(e.x - (e.x - p.x) / L * (e.r + p.r + 0.2)), nd = clampD(e.d - (e.d - p.d) / L * (e.r + p.r + 0.2));
+          S.fx.push({ type: 'teleport', hero: p.id, el, fx: p.x, fy: 1, fd: p.d, x: nx, y: 1, d: nd });
+          p.x = nx; p.d = nd;
+          hit(S, h, e, Object.assign({}, opt, { sfx: 'chain', mult, forceCrit: true, critDmgAdd: m.backCrit, boost: e.tier !== 'normal' ? m.ultElite : 0 }));
+          if (!e.dead) applyDot(S, h, e, EL[el].dot, 1); else kills++;
+        }
+        if (kills) { p.cd.q = 0; p.cd.e = 0; if (m.reapSp > 0) for (const a of S.heroes) if (a.alive) a.sp = Math.min(CFG.SP_MAX, a.sp + m.reapSp); }
+        break;
+      }
+      case 'healring': {                               // 冰愈之环：范围内的队友持续回血，敌人减速
+        p.fields.push({ t0: S.t, dur: K.dur + m.qDur, x: sh.x, d: sh.d, r: sh.r, circle: true, healRing: true, heal: K.heal, slow: K.slow, freeze: m.qFreeze, el, tick: 0.5, h: p });
+        break;
+      }
+      case 'shield': {                                 // 霜华护盾：给血最少的队友套盾，期间伤害提高
+        const t = lowestAlly(S, p) || p;
+        grantShield(S, t, t.maxHp * K.absorb * (1 + m.shieldAbs), p);
+        t.wardT = K.dur; t.wardDmg = K.dmg; t.shieldSrc = p;
+        S.fx.push({ type: 'ward', hero: t.id, dur: K.dur, el: 'ice' });
+        break;
+      }
+      case 'sanctum': {                                // 极寒圣域：冻结身边一圈敌人 + 全队回血 + 留下治疗领域
+        for (const e of A.list) {
+          n++;
+          hit(S, h, e, Object.assign({}, opt, { sfx: 'nova', mult, boost: e.tier !== 'normal' ? m.ultElite : 0 }));
+          if (e.dead) { if (m.ultKill) heal(S, h, m.ultKill); continue; }
+          cc(S, h, e, 'freeze', 1, K.freeze + m.sanctumFreeze);
+        }
+        for (const a of S.heroes) if (a.alive) heal(S, a, K.heal + m.sanctumHeal);
+        p.fields.push({ t0: S.t, dur: K.field, x: p.x, d: p.d, r: 8, circle: true, healRing: true, heal: K.fieldHeal, slow: 0.3, freeze: 0, el, tick: 0.5, h: p });
+        break;
+      }
+      case 'slam': {                                   // 陨星锻锤：跃起砸向准星，留下熔岩地带
+        S.fx.push({ type: 'teleport', hero: p.id, el, fx: p.x, fy: 1, fd: p.d, x: sh.x, y: 1, d: sh.d });
+        p.x = sh.x; p.d = sh.d;
+        S.pending.push({ t: S.t + K.delay, x: sh.x, d: sh.d, r: sh.r, mult, tough, el, K: { fx: 'blast', cc: { type: 'stun', chance: 1, dur: 1 }, dot: K.dot }, isUlt: true, main: true, pull: 0, h, knock: 3, field: K.field + m.ultFieldDur, fieldMult: K.fieldMult, fieldGuard: m.ultFieldGuard });
+        S.fx.push({ type: 'meteor', x: sh.x, d: sh.d, delay: K.delay, el, r: sh.r, vortex: false });
+        break;
+      }
     }
     h.castK = null;
     S.fx.push({ type: 'skill', hero: h.id, k, fx: K.fx, el, n, isUlt, x: sh.px, d: sh.pd, tx: sh.x, td: sh.d, r: sh.r, range: sh.range, half: sh.half, dx: sh.dx, dd: sh.dd });
@@ -511,25 +795,28 @@
           if (e.dead) { if (m.eKill) heal(S, h, m.eKill); continue; }
           if (q.K.dot) applyDot(S, h, e, EL[q.el].dot, q.K.dot + m.eFx);
         }
+        if (q.K.heal) {                                        // 冰棱雨：范围内血最少的队友回血
+          let t = null, br = 2;
+          for (const a of S.heroes) { if (!a.alive || Math.hypot(a.x - cx, a.d - cd) > (q.K.area || 6) + a.r) continue; const r = a.hp / a.maxHp; if (r < br) { br = r; t = a; } }
+          if (t) { heal(S, t, q.K.heal * (1 + m.eHeal)); if (m.eCleanse > 0) cleanse(t); }
+        }
         continue;
       }
       for (const e of S.enemies) {
         if (e.dead || (e.x - q.x) ** 2 + (e.d - q.d) ** 2 > (q.r + e.r) ** 2) continue;
         n++;
-        hit(S, h, e, { mult: q.mult, el: q.el, kind: 'tick', tough: q.tough, stop: CFG.STOP_SKILL, src: q.isUlt ? 'ult' : 'skill', sfx: q.K.fx, boost: q.isUlt && e.tier !== 'normal' ? m.ultElite : 0 });
+        if (q.mult > 0) hit(S, h, e, { mult: q.mult, el: q.el, kind: 'tick', tough: q.tough, stop: CFG.STOP_SKILL, src: q.isUlt ? 'ult' : 'skill', sfx: q.K.fx, boost: q.isUlt && e.tier !== 'normal' ? m.ultElite : 0 });
         if (e.dead) { if (q.isUlt && m.ultKill) heal(S, h, m.ultKill); continue; }                        // 汲取
         const ufx = q.isUlt ? m.ultFx : 0;
         if (q.K.cc) cc(S, h, e, q.K.cc.type, q.K.cc.chance + ufx, q.K.cc.dur * (1 + ufx));
         if (q.K.dot) applyDot(S, h, e, EL[q.el].dot, q.K.dot + ufx);
-        if (q.isUlt && q.main && m.ultDetonate > 0) for (const d of e.dots.slice()) {                                  // 焚世：引爆灼烧
-          const dmg = ST.dotDamage(pstats(h), e, d.type, d.stacks, m.dotDmg) * m.ultDetonate;
-          e.hp -= dmg; S.dealt += dmg;
-          S.fx.push({ type: 'dot', id: e.id, amount: dmg, el: G.DOT[d.type].el, x: e.x, y: e.y + e.h * 0.7, d: e.d, headLift: e.h * 0.3 + 0.25 });
-          if (e.hp <= 0) { kill(S, h, e, q.el, false); break; }
-        }
+        if (q.knock) knock(S, h, e, q.knock);
+        if (q.K.mark) { e.markT = 6 + m.markDur; e.markVuln = 0.25 + m.markVuln; S.fx.push({ type: 'markfx', id: e.id, dur: e.markT }); }      // 残影爆炸：标记周围
+        if (q.isUlt && q.main && m.ultDetonate > 0) detonate(S, h, e, m.ultDetonate);                     // 焚世：引爆灼烧
         if (e.dead) continue;
       }
-      S.fx.push({ type: 'boom', x: q.x, d: q.d, r: q.r, el: q.el, n });
+      if (q.shock) S.fx.push({ type: 'shock', x: q.x, d: q.d, r: q.r, el: q.el }); else S.fx.push({ type: 'boom', x: q.x, d: q.d, r: q.r, el: q.el, n });
+      if (q.field) h.fields.push({ t0: S.t, dur: q.field, x: q.x, d: q.d, r: q.r, circle: true, mult: q.mult * q.fieldMult, el: q.el, tough: 0, slow: 0.2, knock: 0, tick: 0.5, dot: q.K.dot, guard: q.fieldGuard, h });      // 陨星锻锤：熔岩地带
       if (q.isUlt && m.ultCdCut) for (const k of 'qwe') h.cd[k] *= 1 - m.ultCdCut;
       if (q.isUlt && q.main && m.ultField > 0) h.fields.push({ t0: S.t, dur: m.ultField, x: q.x, d: q.d, r: q.r, circle: true, mult: q.mult * m.ultFieldMult, el: q.el, tough: 0, slow: 0.5, knock: 0, tick: 0.5 });   // 永冬：冰封领域
       if (q.isUlt && q.main && m.ultEcho > 0) {                                                                                                     // 风眼：吸附后再炸一次
@@ -613,15 +900,37 @@
   /** 敌人打到某个人身上。k 是这一下的倍率；不传就用怪物自身的 atk（落点和爆炸传的是等级基础攻击的倍率）。 */
   function hurt(S, h, e, T, k) {
     if (S.over || !h.alive) return;
-    const st = h.st, m = st.m, H = T.onHit;
+    const st = h.st;
     // 敌人打玩家：同样走防御倍率、易伤、伤害减免
     // 落点 / 爆炸（传了 k）：等级基础攻击 × k；普通出手（没传 k）：怪物自身的攻击 × atk 倍率
     const atk = (k != null ? CFG.ATK1 * ST.curve(CFG.CURVE_ATK, e.level) : e.atk) * (e.buff || 1);
     const r = ST.damage({ level: e.level, atk, critRate: 0, critDmg: 0, dmg: null, allDmg: 0 },
       { def: st.def, res: null, vuln: h.vuln + (st.m.dmgTaken || 0), dmgRed: st.dmgRed + h.guard, tough: false }, { mult: k != null ? k : T.atk, el: T.el, canCrit: false, rnd: S.rnd });
-    let amt = r.amount;
+    hurtApply(S, h, e, T, r.amount, k);
+  }
+  /** 首领模组的伤害：按受击者生命上限的百分比结算，不吃防御（首领等级远高于角色，按攻击力算会一击必杀）。易伤、减伤、护盾照常生效。 */
+  function hurtPct(S, h, e, T, pct) {
+    if (S.over || !h.alive) return;
+    const st = h.st;
+    const amt = h.maxHp * pct * (1 + h.vuln + (st.m.dmgTaken || 0)) * Math.max(0, 1 - st.dmgRed - h.guard);
+    hurtApply(S, h, e, T, Math.max(1, Math.round(amt)), null, pct);
+  }
+  /** 把已经算好的伤害落到人身上：近战常驻减伤、护盾、吸血、异常、倒下判定。 */
+  function hurtApply(S, h, e, T, amount, k, pct) {
+    const st = h.st, m = st.m, H = T.onHit;
+    let amt = amount;
+    const mb = G.CHARS[h.charId].basic;
+    if (mb.kind === 'melee') amt *= 1 - (mb.guard != null ? mb.guard : CFG.MELEE_GUARD);      // 近战常驻减伤（每个角色可以单独配，没配就用 CFG 里的默认值）
+    if (S.onHurt) S.onHurt(h, e, T, k, amt, pct);                                              // 调试 / 测试用：记录这一次是谁怎么打的
     if (H && H.lifesteal && !e.dead) e.hp = Math.min(e.maxHp, e.hp + amt * H.lifesteal);          // 吸血
-    if (h.shield > 0) { const a = Math.min(h.shield, amt); h.shield -= a; amt -= a; S.fx.push({ type: 'shield', amount: a, hero: h.id }); }   // 霜甲：护盾先挡
+    if (h.shield > 0) {                                      // 霜甲 / 熔火护体 / 霜华护盾：护盾先挡
+      const a = Math.min(h.shield, amt); h.shield -= a; amt -= a; S.fx.push({ type: 'shield', amount: a, hero: h.id });
+      if (h.shield <= 0) {                                  // 永冻护甲：护盾破裂时冻结周围 4 米
+        const src = h.shieldSrc; h.shieldSrc = null;
+        if (src && src.st.m.shieldBreak > 0) for (const o of S.enemies) { if (!o.dead && (o.x - h.x) ** 2 + (o.d - h.d) ** 2 <= 16) cc(S, src, o, 'freeze', 1, src.st.m.shieldBreak); }
+      }
+    }
+    if (h.qT > 0 && h.st.m.qThorns > 0 && e && !e.dead) applyDot(S, h, e, EL[h.el].dot, 1, Math.max(0, h.st.m.qThorns - 1));      // 不灭熔炉：被击中反弹灼烧
     h.hp -= amt; S.taken += amt;
     S.fx.push({ type: 'hurt', amount: amt, hero: h.id });
     if (H) {
@@ -662,6 +971,129 @@
     }
     S.zones = keep;
   }
+
+  // ---------------------------------------------------------------- 首领技能模组
+  /** 开一个首领模组：把预警形状放进 S.hazards，到点由 hazards() 结算；召唤和诅咒这类不需要预警的直接生效。 */
+  function startBossMod(S, e, T, name) {
+    const M = G.BOSS_MODS[name], H = [];
+    for (const h of S.heroes) if (h.alive) H.push(h);
+    if (!M || !H.length || e.dead) return false;
+    const pick = () => H[Math.floor(S.rnd() * H.length)];
+    const solo = H.length < (M.minHeroes || 1);
+    const hz = o => Object.assign({ kind: name, e, el: T.el, name: M.name }, o);
+    switch (name) {
+      case 'charge': {                                    // 裂空冲锋：朝一名队员蓄力，然后沿预警线冲过去
+        const t = pick(), dx = t.x - e.x, dd = t.d - e.d, L = Math.hypot(dx, dd) || 1;
+        S.hazards.push(hz({ t: S.t + M.wind, x: e.x, d: e.d, dx: dx / L, dd: dd / L, len: M.len, w: M.w, pct: M.pct }));
+        break;
+      }
+      case 'mark': {                                      // 点名：圈跟着人走，锁定后爆裂
+        const t = pick();
+        S.hazards.push(hz({ t: S.t + M.wind, lockAt: S.t + M.wind - M.lock, hero: t.id, x: t.x, d: t.d, r: M.r, pct: M.pct }));
+        break;
+      }
+      case 'tether':                                      // 连线：限时拉开距离，否则重伤
+        S.hazards.push(hz({ t: S.t + M.wind, hero: pick().id, breakAt: M.breakAt, pct: M.pct }));
+        break;
+      case 'soak': {                                      // 分摊：点名一人，圈内的人平摊
+        const t = pick();
+        if (solo) S.hazards.push(hz({ kind: 'mark', name: M.name + '（单人：躲开）', t: S.t + M.wind, lockAt: S.t + M.wind - 1.3, hero: t.id, x: t.x, d: t.d, r: M.soloR || M.r, pct: M.pct * (M.soloMul || 0.5) }));
+        else S.hazards.push(hz({ t: S.t + M.wind, lockAt: S.t + M.wind - 1.0, hero: t.id, x: t.x, d: t.d, r: M.r, pct: M.pct }));
+        break;
+      }
+      case 'spread': {                                    // 分散：每人一个圈，叠在一起的人吃两份
+        if (solo) S.hazards.push(hz({ kind: 'mark', name: M.name + '（单人：躲开）', t: S.t + M.wind, lockAt: S.t + M.wind - 1.3, hero: H[0].id, x: H[0].x, d: H[0].d, r: M.r, pct: M.pct }));
+        else for (const h of H) S.hazards.push(hz({ t: S.t + M.wind, lockAt: S.t + M.wind - 1.0, hero: h.id, x: h.x, d: h.d, r: M.r, pct: M.pct, overlap: M.overlap }));
+        break;
+      }
+      case 'inout': {                                     // 内外圈：内圈危险就站出去，外环危险就站进来
+        const inner = S.rnd() < 0.5;
+        S.hazards.push(hz({ t: S.t + M.wind, x: e.x, d: e.d, rIn: M.rIn, rOut: M.rOut, inner, pct: M.pct, name: M.name + (inner ? '（内圈：站出去）' : '（外环：站进来）') }));
+        break;
+      }
+      case 'cast':                                        // 读条：读条结束前破韧才能打断
+        e.tough = Math.max(1, e.tough * M.ease);          // 读条期间韧性打折：留技能打一波就能破
+        S.hazards.push(hz({ t: S.t + M.wind, pct: M.pct }));
+        break;
+      case 'summon': {
+        const cap = 8 + 2 * (S.heroes.length - 1);
+        for (let i = 0; i < M.n && S.enemies.length < cap; i++) spawn(S, T.add || 'bt_baby', { x: clampX(e.x + (i % 2 ? 2.6 : -2.6)), d: clampD(e.d + 2 + i) });
+        break;
+      }
+      case 'curse': {
+        const t = pick();
+        if (S.rnd() < ST.debuffChance(1, e.ehr, t.st.eres)) { t.vuln = Math.max(t.vuln, M.vuln); t.vulnT = M.dur; S.fx.push({ type: 'debuff', hero: t.id, name: '诅咒', desc: '受到伤害提高 ' + Math.round(M.vuln * 100) + '%' }); }
+        break;
+      }
+      default: return false;
+    }
+    S.fx.push({ type: 'bossmod', id: e.id, name: M.name, kind: name });
+    return true;
+  }
+
+  /** 首领模组的预警推进与结算。首领倒下后所有预警作废。 */
+  function hazards(S) {
+    if (!S.hazards.length) return;
+    if (S.bossId === 0 || !S.enemies.some(e => e.id === S.bossId && !e.dead)) { S.hazards = []; return; }
+    const due = [], keep = [];
+    for (const z of S.hazards) {
+      const e = z.e;
+      if (z.hero != null && z.lockAt != null && S.t < z.lockAt) { const h = S.heroes[z.hero]; if (h && h.alive) { z.x = h.x; z.d = h.d; } }      // 圈跟着人走，锁定后不再动
+      if (z.kind === 'inout') { z.x = e.x; z.d = e.d; }
+      if (z.kind === 'tether') {
+        const h = S.heroes[z.hero];
+        if (!h || !h.alive) continue;
+        if (Math.hypot(h.x - e.x, h.d - e.d) >= z.breakAt) { S.fx.push({ type: 'tetherbreak', hero: h.id, x: h.x, d: h.d }); continue; }      // 拉断了
+      }
+      if (z.kind === 'cast' && e.stun > 0) { S.fx.push({ type: 'interrupt', id: e.id, name: z.name }); continue; }                             // 破韧打断
+      if (S.t >= z.t) due.push(z); else keep.push(z);
+    }
+    S.hazards = keep;
+    if (!due.length) return;
+    const inC = (h, x, d, r) => (h.x - x) ** 2 + (h.d - d) ** 2 <= (r + h.r * 0.5) ** 2;
+    for (const z of due) {
+      const e = z.e, T = TYPES[e.type];
+      if (z.kind === 'mark') {
+        S.fx.push({ type: 'boom', x: z.x, d: z.d, r: z.r, el: z.el, n: 1 });
+        for (const h of S.heroes) if (h.alive && inC(h, z.x, z.d, z.r)) hurtPct(S, h, e, T, z.pct);
+      } else if (z.kind === 'spread') {
+        S.fx.push({ type: 'boom', x: z.x, d: z.d, r: z.r, el: z.el, n: 1, small: true });
+        for (const h of S.heroes) {
+          if (!h.alive) continue;
+          let n = 0;
+          for (const o of due) if (o.kind === 'spread' && inC(h, o.x, o.d, o.r)) n++;
+          if (n > 0) hurtPct(S, h, e, T, z.pct * (n > 1 ? z.overlap : 1));                 // 站在两个圈里：吃两份
+        }
+      } else if (z.kind === 'soak') {
+        S.fx.push({ type: 'boom', x: z.x, d: z.d, r: z.r, el: z.el, n: 1 });
+        const inside = S.heroes.filter(h => h.alive && inC(h, z.x, z.d, z.r));
+        const share = [1, 1, 0.6, 0.42, 0.34][Math.min(4, inside.length)];            // 人越多每人越轻
+        for (const h of inside) hurtPct(S, h, e, T, z.pct * share);
+      } else if (z.kind === 'inout') {
+        S.fx.push({ type: 'boom', x: z.x, d: z.d, r: z.inner ? z.rIn : z.rOut, el: z.el, n: 1 });
+        for (const h of S.heroes) {
+          if (!h.alive) continue;
+          const L = Math.hypot(h.x - z.x, h.d - z.d);
+          if (z.inner ? L <= z.rIn + 0.3 : (L > z.rIn - 0.3 && L <= z.rOut + 0.3)) hurtPct(S, h, e, T, z.pct);
+        }
+      } else if (z.kind === 'charge') {
+        for (const h of S.heroes) {
+          if (!h.alive) continue;
+          const px = h.x - z.x, pd = h.d - z.d, along = px * z.dx + pd * z.dd, side = Math.abs(px * z.dd - pd * z.dx);
+          if (along > -1 && along <= z.len && side <= z.w + h.r) hurtPct(S, h, e, T, z.pct);
+        }
+        S.fx.push({ type: 'bosscharge', id: e.id, x: z.x, d: z.d, dx: z.dx, dd: z.dd, len: z.len });
+        e.x = clampX(z.x + z.dx * z.len * 0.8); e.d = clampD(z.d + z.dd * z.len * 0.8);      // 首领顺着预警线冲过去
+      } else if (z.kind === 'tether') {
+        const h = S.heroes[z.hero];
+        if (h && h.alive) { S.fx.push({ type: 'boom', x: h.x, d: h.d, r: 3, el: z.el, n: 1, small: true }); hurtPct(S, h, e, T, z.pct); }
+      } else if (z.kind === 'cast') {
+        S.fx.push({ type: 'boom', x: e.x, d: e.d, r: 14, el: z.el, n: 1 });
+        for (const h of S.heroes) if (h.alive) hurtPct(S, h, e, T, z.pct);
+      }
+    }
+  }
+
   /** 敌人的弹道：直线飞行，碰到谁就结算，走开就能躲。 */
   function eshots(S, dt) {
     if (!S.eshots.length) return;
@@ -690,6 +1122,7 @@
       if (e.slowT > 0) e.slowT -= dt;
       if (e.defShredT > 0) { e.defShredT -= dt; if (e.defShredT <= 0) e.defShred = 0; }
       if (e.vulnT > 0) { e.vulnT -= dt; if (e.vulnT <= 0) e.vuln = 0; }
+      if (e.markT > 0) e.markT -= dt;
       // 持续伤害每秒跳一次（算在挂上它的人头上）
       for (let i = e.dots.length - 1; i >= 0; i--) {
         const d = e.dots[i];
@@ -751,6 +1184,7 @@
       if (T.enrage && !e.enraged && e.hp < e.maxHp * T.enrage.hp) { e.enraged = true; e.atk *= T.enrage.atk; S.fx.push({ type: 'enrage', id: e.id, name: e.name }); }   // 暴君：残血狂暴
       // 朝目标当前位置走；近战走到出手距离，远程停在射程
       const pdx = p.x - e.x, pdd = p.d - e.d, L = Math.hypot(pdx, pdd) || 0.001;
+      e.fx = pdx / L; e.fd = pdd / L;                 // 面朝它现在的目标（背击判定看这个）
       const reach = T.range || CFG.REACH + e.r;          // 俯视角下按身体半径算出手距离（首领不再需要「站远一点」）
       // 冲锋：每隔一会儿猛冲一段，期间不受出手距离限制
       if (T.dash) {
@@ -800,25 +1234,32 @@
         if (e.atkT <= 0) { e.wind = 0.55; S.fx.push({ type: 'windup', id: e.id }); }      // 出手前摇 0.55 秒，给玩家反应时间
       }
       if (e.tier === 'boss') {
-        if (!e.enraged && e.hp < e.maxHp * 0.5) { e.enraged = true; e.atk *= 1.25; S.fx.push({ type: 'enrage', id: e.id, name: e.name }); }
-        e.skillT -= dt;
-        if (e.skillT <= 0) {
-          if (T.skill === 'summon') {
-            e.skillT = 12;
-            if (S.enemies.length < 10 + 2 * (S.heroes.length - 1)) for (let i = 0; i < 2; i++) spawn(S, T.add, { x: U.clamp(e.x + (i ? 2.6 : -2.6), -HW + 1, HW - 1), d: Math.min(AR.D - 1, e.d + 2 + i) });
-          } else if (T.skill === 'curse') {
-            e.skillT = 10;
-            if (S.rnd() < ST.debuffChance(1, e.ehr, p.st.eres)) { p.vuln = 0.15; p.vulnT = 6; S.fx.push({ type: 'debuff', hero: p.id, name: '熔火诅咒', desc: '受到伤害提高 15%' }); }
-          }
+        const mods = T.mods || [], ph = T.phases || [];
+        // 转阶段：血量每掉到一个阈值，就插一次内外圈 + 召唤，并让之后的模组转得更快
+        if (e.phase < ph.length && e.hp < e.maxHp * ph[e.phase]) {
+          e.phase++; e.enraged = true;
+          S.fx.push({ type: 'enrage', id: e.id, name: e.name + ' · 第 ' + (e.phase + 1) + ' 阶段' });
+          startBossMod(S, e, T, 'inout'); startBossMod(S, e, T, 'summon');
+          e.modT = 6;
+        }
+        // 模组轮转：场上没有别的预警时才开下一个，避免两个机制叠在一起没法躲
+        e.modT -= dt;
+        if (e.modT <= 0 && !S.hazards.length && mods.length) {
+          const name = mods[e.modI % mods.length]; e.modI++;
+          e.modT = startBossMod(S, e, T, name) ? (G.BOSS_MODS[name].every || 10) * Math.pow(0.8, e.phase) : 2;
         }
       }
     }
     // 互相挤开（按半径做圆与圆的推挤；首领推不动）
-    const A = S.enemies;
-    for (let i = 0; i < A.length; i++) {
-      for (let j = i + 1; j < A.length; j++) {
-        const a = A[i], b = A[j], dx = a.x - b.x, dd = a.d - b.d, min = (a.r + b.r) * 0.9, d2 = dx * dx + dd * dd;
-        if (d2 >= min * min) continue;
+    // 这里沿用两两遍历而不是均匀网格：实测 36×32 米的战场上，24 / 67 只怪时两两遍历 0.47 / 3.12 微秒每帧，
+    // 比均匀网格的 1.46 / 3.44 还快；网格要到 150 只以上才占优，而四人队同屏上限就是 67 只。
+    const A = S.enemies, n = A.length;
+    for (let i = 0; i < n; i++) {
+      const a = A[i];
+      if (a.dead) continue;
+      for (let j = i + 1; j < n; j++) {
+        const b = A[j], dx = a.x - b.x, dd = a.d - b.d, min = (a.r + b.r) * 0.9, d2 = dx * dx + dd * dd;
+        if (d2 >= min * min || b.dead) continue;
         const L = Math.sqrt(d2) || 0.01, push = (min - L) * Math.min(1, dt * 8), ux = dx / L, ud = dd / L;
         const wa = a.tier === 'boss' ? 0 : b.tier === 'boss' ? 2 : 1, wb = b.tier === 'boss' ? 0 : a.tier === 'boss' ? 2 : 1;
         a.x += ux * push * wa; a.d += ud * push * wa; b.x -= ux * push * wb; b.d -= ud * push * wb;
@@ -826,6 +1267,47 @@
     }
     for (const e of A) { e.x = clampX(e.x); e.d = clampD(e.d); }
     if (S.enemies.some(e => e.dead)) S.enemies = S.enemies.filter(e => !e.dead);
+  }
+
+  // ---------------------------------------------------------------- 物理碰撞
+  /** 角色和怪物的身体互相挡路：谁也不能从谁身上穿过去。
+   *  重叠时按权重分摊：普通怪让三成、精英让一成半、首领和被眩晕 / 冻结的怪完全不让，角色让剩下的。
+   *  这样玩家推不动首领和冰块，但能把小怪慢慢挤开，不会被围死在怪堆里。
+   *  角色被战场边界卡住、让不开的那部分，改由怪来让（首领除外）。
+   *  代价很低：角色最多 4 个、怪最多 67 只，每帧最多 268 次平方距离比较（不到 0.3 微秒）。 */
+  function collide(S) {
+    const H = S.heroes, A = S.enemies;
+    for (let i = 0; i < H.length; i++) {
+      const h = H[i];
+      if (!h.alive) continue;
+      for (let j = 0; j < A.length; j++) {
+        const e = A[j];
+        if (e.dead) continue;
+        const dx = h.x - e.x, dd = h.d - e.d, min = h.r + e.r, d2 = dx * dx + dd * dd;
+        if (d2 >= min * min) continue;
+        const L = Math.sqrt(d2) || 0.01, push = min - L, ux = dx / L, ud = dd / L;
+        const solid = e.tier === 'boss' || e.stun > 0, we = solid ? 0 : e.tier === 'elite' ? 0.15 : 0.3;
+        const hp = push * (1 - we), nx = U.clamp(h.x + ux * hp, -HW + h.r, HW - h.r), nd = U.clamp(h.d + ud * hp, h.r, AR.D - h.r);
+        const ep = push * we + (solid ? 0 : hp - Math.hypot(nx - h.x, nd - h.d));
+        h.x = nx; h.d = nd;
+        if (ep > 0) { e.x = clampX(e.x - ux * ep); e.d = clampD(e.d - ud * ep); }
+      }
+    }
+    // 队友之间也不互相穿过。队长不让位（队友绕着玩家走），否则 AI 队友会把玩家挤离原来的位置。
+    for (let i = 0; i < H.length; i++) {
+      const a = H[i];
+      if (!a.alive) continue;
+      for (let j = i + 1; j < H.length; j++) {
+        const b = H[j];
+        if (!b.alive) continue;
+        const dx = b.x - a.x, dd = b.d - a.d, min = a.r + b.r, d2 = dx * dx + dd * dd;
+        if (d2 >= min * min) continue;
+        const L = Math.sqrt(d2) || 0.01, push = min - L, ux = dx / L, ud = dd / L;
+        const wa = a.isLeader ? 0 : b.isLeader ? 1 : 0.5, wb = b.isLeader ? 0 : a.isLeader ? 1 : 0.5;
+        a.x = U.clamp(a.x - ux * push * wa, -HW + a.r, HW - a.r); a.d = U.clamp(a.d - ud * push * wa, a.r, AR.D - a.r);
+        b.x = U.clamp(b.x + ux * push * wb, -HW + b.r, HW - b.r); b.d = U.clamp(b.d + ud * push * wb, b.r, AR.D - b.r);
+      }
+    }
   }
 
   /** 成员 h 的技能 k 此刻的作用范围。返回 { list: 会打到的敌人, sh: 指示器几何 }。预览和结算共用这一份。 */
@@ -842,27 +1324,25 @@
     } else if (K.fx === 'chain') {
       // 起点：准星压着的敌人；没压着就取「角色 → 准星」方向上最近的；都得在施法距离内
       sh.type = 'chain'; sh.range = K.cast || 14;
-      let cur = null, bd = 1e9;
-      for (const e of S.enemies) {
-        if (e.dead || Math.hypot(e.x - px, e.d - pd) - e.r > sh.range) continue;
-        const ad = Math.hypot(e.x - aim.x, e.d - aim.d);
-        if (ad <= e.r + CFG.PICK_R + 0.6 && ad < bd) { bd = ad; cur = e; }
-      }
-      if (!cur) cur = inLine(S, px, pd, dir.x, dir.d, sh.range, 0.8)[0] || null;
       const jumps = (K.jumps + m.eJumps + Math.round(m.eCount)) * (m.eDouble > 0 ? 2 : 1), radius = K.radius * (1 + m.eRange);
-      for (let j = 0; j < jumps && cur; j++) {
-        list.push(cur);
-        let next = null, nd = radius * radius;
-        for (const e of S.enemies) { if (e.dead || list.includes(e)) continue; const d2 = (e.x - cur.x) ** 2 + (e.d - cur.d) ** 2; if (d2 < nd) { nd = d2; next = e; } }
-        cur = next;
-      }
+      list = chainList(S, px, pd, aim, dir, sh.range, radius, jumps);
+    } else if (K.fx === 'pull') {
+      sh.type = 'self'; sh.r = K.radius + m.pullRange;
+      list = inCircle(S, px, pd, sh.r);
+    } else if (K.fx === 'sanctum' || K.fx === 'reap') {
+      sh.type = 'self'; sh.r = (K.radius || K.cast || 16) * (1 + m.ultRadius);        // 以自己为圆心；奥义同样吃「广域」
+      list = inCircle(S, px, pd, sh.r);
+    } else if (K.fx === 'buff' || K.fx === 'spin' || K.fx === 'dash' || K.fx === 'flurry' || K.fx === 'shield') {
+      // 自身增益 / 贴身技能：只预览范围（护体、疾风步、护盾不锁目标）
+      sh.type = 'self'; sh.r = K.fx === 'spin' ? K.radius * (1 + m.wRange) : K.fx === 'flurry' ? K.radius * (1 + m.eRange) : 2;
+      if (K.fx === 'spin' || K.fx === 'flurry') list = inCircle(S, px, pd, sh.r);
     } else {
       // 陨星 / 吸附 / 弹幕：落在准星处；离角色超过施法距离就夹到最大距离
       sh.range = K.cast || 16;
       let ax = aim.x - px, ad = aim.d - pd; const L = Math.hypot(ax, ad);
       if (L > sh.range) { ax *= sh.range / L; ad *= sh.range / L; }
       sh.x = clampX(px + ax); sh.d = clampD(pd + ad);
-      sh.r = K.fx === 'volley' ? (K.area || 6) * (1 + m.eRange) : K.radius * (1 + (isUlt ? m.ultRadius : m.wRange));
+      sh.r = K.fx === 'volley' ? (K.area || 6) * (1 + m.eRange) : K.fx === 'mark' || K.fx === 'healring' ? (K.area || 6) * (1 + m.qRange) : K.radius * (1 + (isUlt ? m.ultRadius : m.wRange));
       list = inCircle(S, sh.x, sh.d, sh.r);
     }
     sh.hits = list;
@@ -882,6 +1362,8 @@
     // 临时增益 / 减益计时
     for (const k of ['atkBuff', 'critBuff', 'elBuff', 'afterUlt', 'vuln', 'slow', 'guard']) { if (p[k + 'T'] > 0) { p[k + 'T'] -= dt; if (p[k + 'T'] <= 0) p[k] = 0; } }
     if (p.rmbBuffT > 0) p.rmbBuffT -= dt;
+    for (const k of ['qT', 'dashT', 'blinkCritT', 'wardT']) if (p[k] > 0) p[k] -= dt;      // 熔火护体 / 疾风步 / 影袭必暴 / 霜华护盾
+    if (p.dsN > 0) p.dsN = Math.max(0, p.dsN - dt * 2);
     const spd = pstats(p).spd;
     if (p.cdHasteT > 0) p.cdHasteT -= dt;
     if (p.hasteT > 0) p.hasteT -= dt;
@@ -904,6 +1386,7 @@
       p.d = U.clamp(p.d + mv.d / L * v, p.r, AR.D - p.r);
       p.moving = true; p.vx = mv.x / L * CFG.PLAYER_MV * (1 - Math.min(0.6, p.slow)); p.vd = mv.d / L * CFG.PLAYER_MV * (1 - Math.min(0.6, p.slow));
     } else { p.moving = false; p.vx = p.vd = 0; }
+    p.mvx = mv ? mv.x : 0; p.mvd = mv ? mv.d : 0;                 // 疾风步要按「移动方向」冲刺
 
     // 准星与朝向。准星指着一只怪时，以怪站的位置为准（鼠标指在怪身上时，地面点会落在怪身后）
     const aim = inp.aim || { x: p.x, d: p.d + 1 };
@@ -916,7 +1399,7 @@
     if (p.isLeader) { S.aimPt = aim; S.aimId = p.aimId; }
     if (inp.fire && p.fireT <= 0) {
       // 冰棱：对被控敌人射速更快；追风：施法后短时间内射速更快
-      const haste = (target && target.stun > 0 ? m.lmbHasteVsCc : 0) + (p.hasteT > 0 ? m.hasteAfterSkill : 0);
+      const haste = (target && target.stun > 0 ? m.lmbHasteVsCc : 0) + (p.hasteT > 0 ? m.hasteAfterSkill : 0) + (p.dashT > 0 ? p.dashHaste : 0);
       p.fireT = C.basic.every * Math.max(0.3, 1 - m.lmbCd) * Math.max(0.3, 1 - haste) / (1 + m.basicRate);
       fireBasic(S, p, dir, tp, target);
     }
@@ -927,7 +1410,7 @@
       else if (!p.denied) { p.denied = true; if (p.isLeader) S.fx.push({ type: 'deny', k: 'skill' }); }
     } else {
       p.denied = false;
-      if (p.charging) { if (p.sp >= 1) { p.sp -= 1 + (m.rmbSpCost || 0); fireSkill(S, p, dir, p.charge); } p.charging = false; p.charge = 0; }      // 异变·献祭：多耗技力
+      if (p.charging) { if (p.sp >= 1) { p.sp -= 1 + (m.rmbSpCost || 0); fireSkill(S, p, dir, p.charge, tp); } p.charging = false; p.charge = 0; }      // 异变·献祭：多耗技力
     }
     if (inp.ult) cast(S, p, 'r', dir, tp);
     // 未解锁（0 级）的法术按了没反应
@@ -936,7 +1419,7 @@
     if (inp.release) for (const k of inp.release) { if (k === 'r' || p.skills[k] > 0) cast(S, p, k, dir, tp); }
     if (p.isLeader) {
       const hk = inp.hold ? Object.keys(inp.hold).find(k => inp.hold[k]) : null;
-      const shape = p.charging ? beamShape(S, p, dir, p.charge) : (hk && (hk === 'r' || p.skills[hk] > 0) ? areaOf(S, p, hk, dir, tp).sh : null);
+      const shape = p.charging ? skillShape(S, p, dir, p.charge, tp) : (hk && (hk === 'r' || p.skills[hk] > 0) ? areaOf(S, p, hk, dir, tp).sh : null);
       S.aimShape = shape;                                         // 指示器几何（画面层画地面范围用）
       S.preview = shape ? shape.hits : null;                      // 被覆盖的敌人（画面层高亮用）
       S.aimKey = shape ? (p.charging ? 'rmb' : hk) : null;        // 正在预览哪个技能（界面用来点亮图标）
@@ -944,10 +1427,39 @@
     // 重复施放队列（双生、多波、持续弹幕）
     if (p.queue.length) {
       const keep = [];
-      for (const q of p.queue) { if (S.t < q.t) { keep.push(q); continue; } if (q.k === 'rmb') fireSkill(S, p, dir, q.charge); else cast(S, p, q.k, dir, tp, q.again, q.free); }
+      for (const q of p.queue) { if (S.t < q.t) { keep.push(q); continue; } if (q.k === 'rmb') fireSkill(S, p, dir, q.charge, tp); else cast(S, p, q.k, dir, tp, q.again, q.free); }
       p.queue = keep;
     }
-    // 持续区域（雷暴领域 / 极寒光环 / 龙卷）：每 0.5 秒跳一次
+    // 余烬旋风：每 0.2 秒对周围造成伤害并击退（期间照常走动）
+    if (p.spinT > 0) {
+      p.spinT -= dt; p.spinTick -= dt;
+      if (p.spinTick <= 0) {
+        const K = p.spinK, r = K.radius * (1 + m.wRange); p.spinTick += K.tick;
+        for (const e of inCircle(S, p.x, p.d, r)) {
+          hit(S, p, e, { mult: K.mult * lvl(p, 'w') * (1 + m.skillDmg + m.wDmg), el: p.el, kind: 'tick', tough: K.tough * (1 + m.wTough), stop: 0, src: 'skill', sfx: 'nova' });
+          if (e.dead) continue;
+          knock(S, p, e, K.knock);
+          if ((K.dot || 0) + m.spinDot > 0) applyDot(S, p, e, EL[p.el].dot, Math.min(1, (K.dot || 0) + m.spinDot));
+        }
+        S.fx.push({ type: 'shock', x: p.x, d: p.d, r, el: p.el });
+      }
+      if (p.spinT <= 0) p.spinK = null;
+    }
+    // 千刃乱舞：连斩，最后一击引爆风化
+    if (p.flurry) {
+      const fl = p.flurry; fl.t -= dt;
+      if (fl.t <= 0) {
+        fl.t += fl.gap; fl.n--;
+        const last = fl.n <= 0;
+        for (const e of inCircle(S, p.x, p.d, fl.r)) {
+          hit(S, p, e, { mult: fl.mult * (last ? 1.6 : 1), el: fl.el, kind: 'tick', tough: fl.tough, stop: CFG.STOP_SKILL, src: 'skill', sfx: 'sweep', forceCrit: p.dashT > 0 || p.blinkCritT > 0 });
+          if (!e.dead && last && fl.det) detonate(S, p, e, 1 + m.flurryDetMul);
+        }
+        S.fx.push({ type: 'swing', hero: p.id, el: fl.el, x: p.x, d: p.d, dx: p.fx, dd: p.fd, range: fl.r, half: 3.15, heavy: last });
+        if (last) p.flurry = null;
+      }
+    }
+    // 持续区域：雷暴领域 / 极寒光环 / 龙卷（每 0.5 秒跳一次）、熔岩地带、冰愈之环 / 治疗领域
     if (p.fields.length) {
       const keep = [];
       for (const f of p.fields) {
@@ -956,13 +1468,21 @@
         f.tick -= dt;
         if (f.tick > 0) continue;
         f.tick += 0.5;
-        for (const e of f.circle ? inCircle(S, f.x, f.d, f.r) : inCone(S, f.x, f.d, f.dx, f.dd, f.range, f.half)) {
-          hit(S, p, e, { mult: f.mult, el: f.el, kind: 'tick', tough: f.tough, stop: 0, src: 'skill', sfx: 'sweep' });
-          if (e.dead) continue;
-          e.slow = Math.max(e.slow, f.slow); e.slowT = 0.8;
-          if (f.knock) knock(S, p, e, f.knock);
+        const own = f.h || p;
+        if (f.healRing) {                                   // 治疗环：队友每秒回血（每跳一半）、敌人减速（可带冻结）
+          for (const a of S.heroes) if (a.alive && Math.hypot(a.x - f.x, a.d - f.d) <= f.r + a.r) heal(S, a, f.heal * 0.5);
+          for (const e of inCircle(S, f.x, f.d, f.r)) { e.slow = Math.max(e.slow, f.slow); e.slowT = 0.8; if (f.freeze > 0) cc(S, own, e, 'freeze', f.freeze, 1); }
+        } else {
+          for (const e of f.circle ? inCircle(S, f.x, f.d, f.r) : inCone(S, f.x, f.d, f.dx, f.dd, f.range, f.half)) {
+            if (f.mult > 0) hit(S, own, e, { mult: f.mult, el: f.el, kind: 'tick', tough: f.tough, stop: 0, src: 'skill', sfx: 'sweep' });
+            if (e.dead) continue;
+            if (f.slow) { e.slow = Math.max(e.slow, f.slow); e.slowT = 0.8; }
+            if (f.knock) knock(S, own, e, f.knock);
+            if (f.dot) applyDot(S, own, e, EL[f.el].dot, f.dot);
+          }
+          if (f.guard) for (const a of S.heroes) if (a.alive && Math.hypot(a.x - f.x, a.d - f.d) <= f.r + a.r) { a.guard = Math.max(a.guard, f.guard); a.guardT = 0.8; }      // 陨星余温：领域内队友减伤
         }
-        S.fx.push({ type: 'field', hero: p.id, x: f.x, d: f.d, range: f.circle ? f.r : f.range, half: f.half, dx: f.dx, dd: f.dd, circle: !!f.circle, el: f.el });
+        S.fx.push({ type: 'field', hero: own.id, x: f.x, d: f.d, range: f.circle ? f.r : f.range, half: f.half, dx: f.dx, dd: f.dd, circle: !!f.circle, el: f.el, heal: !!f.healRing });
       }
       p.fields = keep;
     }
@@ -972,6 +1492,7 @@
   G.step = function (S, inp, dt) {
     if (S.over || dt <= 0) return;
     S.t += dt;
+    S.swings.length = 0;                                             // 上一帧没被房间玩法用掉的挥击作废
     for (const h of S.heroes) {
       if (!h.alive) continue;
       const o = h.isLeader ? (inp || h.inp) : h.inp;
@@ -981,13 +1502,15 @@
     }
     pending(S, dt);
     zones(S);
+    hazards(S);                                                   // 首领模组：推进预警、到点结算
     eshots(S, dt);
     pshots(S, dt);
     if (!S.room) director(S, dt);                                 // 事件房 / 商店房没有敌人
     enemies(S, dt);
+    collide(S);                                                   // 角色和怪物互相挡路（放在最后：这一帧两边都走完了再解重叠）
     if (S.room && S.room.tick) S.room.tick(S, dt);          // 事件房 / 商店房的机关（木桩、陷阱等）
     // 清场判定：最后一只怪倒下后，要等它的延迟爆炸（爆骨者等）结算完才算赢
-    if (!S.room && !S.over && S.enemies.length === 0 && S.toSpawn <= 0 && !S.zones.length && (S.spec.type !== 'boss' || S.bossId === 0)) { S.won = true; S.over = true; S.fx.push({ type: 'clear' }); }
+    if (!S.room && !S.over && S.enemies.length === 0 && S.toSpawn <= 0 && !S.zones.length && !S.hazards.length && (S.spec.type !== 'boss' || S.bossId === 0)) { S.won = true; S.over = true; S.fx.push({ type: 'clear' }); }
   };
 
   /** 调试 / 测试用：当前局面的摘要。 */

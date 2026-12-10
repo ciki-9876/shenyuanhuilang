@@ -36,6 +36,26 @@
     glacier: `<path ${F} d="M12 2l4.5 8L12 22 7.5 10z"/><circle ${S} cx="12" cy="10" r="8.5"/>`,
     sun: `<circle ${F} cx="12" cy="12" r="4.5"/><path ${S} d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>`,
     eye: `<path ${S} d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle ${F} cx="12" cy="12" r="3"/>`,
+    // 烬 / 岚 / 凛 的新技能
+    hammer: `<path ${F} d="M15.6 2.6 21 8l-3.5 3.5-5.4-5.4z"/><path ${S} d="M13.5 9.5 5 18"/><path ${S} d="M3.8 20.6 7.6 16.9"/>`,
+    twinblade: `<path ${S} d="M5.5 18.5 16.5 5"/><path ${F} d="M19.5 2.5 14.8 7.2l2 2 4.7-4.7z"/><path ${S} d="M18.5 18.5 7.5 5"/><path ${F} d="M4.5 2.5 9.2 7.2l-2 2-4.7-4.7z"/>`,
+    quake: `<path ${S} d="M12 2.5v8.5"/><path ${S} d="M9 8 12 11l3-3"/><path ${S} d="M2.5 18h5l1.5-3 2.5 4.5 1.5-2.5h6.5"/>`,
+    blink: `<circle ${S} cx="13.5" cy="5.5" r="2.3"/><path ${S} d="M13.5 8v5l-3 3v3.5M13.5 13l3 3v3.5"/><path ${S} d="M3 20.5c1.4-6 3.8-9.2 7.2-10.4"/>`,
+    link: `<path ${S} d="M10 14.5 8.7 15.8a3.6 3.6 0 0 1-5.1-5.1l2.6-2.6a3.6 3.6 0 0 1 5.1 0"/><path ${S} d="M14 9.5l1.3-1.3a3.6 3.6 0 0 1 5.1 5.1l-2.6 2.6a3.6 3.6 0 0 1-5.1 0"/>`,
+    flurry: `<path ${S} d="M4.5 19.5 13 4.5M10 20.5 18.5 5.5M3 13 9.5 2.5"/>`,
+    reap: `<path ${S} d="M20.5 4.5C12 4.5 6 8.5 6 14c0 2.4 1.7 4 4 4 4.6 0 8.5-4.2 8.5-9.5"/><path ${S} d="M5.5 19.5 18 6"/>`,
+    healring: `<circle ${S} cx="12" cy="12" r="8.5"/><circle ${S} cx="12" cy="12" r="4.5"/><path ${S} d="M12 9.5v5M9.5 12h5"/>`,
+    sanctum: `<circle ${S} cx="12" cy="12" r="9"/><path ${S} d="M12 4.5v15M5.2 8.2l13.6 7.6M18.8 8.2 5.2 15.8"/>`,
+    ward: `<path ${S} d="M12 2.5 4 5.5v6c0 5 3.4 8.4 8 10 4.6-1.6 8-5 8-10v-6z"/><path ${S} d="M12 6.5v8M9 9.5l6 3M15 9.5l-6 3"/>`,
+    meteor: `<circle ${F} cx="16" cy="8" r="4.2"/><path ${S} d="M12.6 11.4 3.5 20.5M15.5 12.5 8.5 19.5M19.5 11.5 13.5 17.5"/>`,
+    grasp: `<path ${S} d="M3.5 6.5 9 11M3.5 6.5H7M3.5 6.5v3.5M20.5 6.5 15 11M20.5 6.5H17M20.5 6.5v3.5M3.5 17.5 9 13M3.5 17.5H7M3.5 17.5v-3.5M20.5 17.5 15 13M20.5 17.5H17M20.5 17.5v-3.5"/><circle ${F} cx="12" cy="12" r="1.8"/>`,
+    huntmark: `<circle ${S} cx="12" cy="12" r="6.5"/><path ${S} d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/><path ${F} d="M12 9.6 14.4 12 12 14.4 9.6 12z"/>`,
+    swift: `<path ${S} d="M2.5 7.5h7M2.5 12h6M2.5 16.5h8"/><path ${F} d="M21 4 11.5 12 21 20l-2.2-8z"/>`,
+    bulwark: `<path ${S} d="M12 2.5 4 5.5v6c0 5 3.4 8.4 8 10 4.6-1.6 8-5 8-10v-6z"/><path ${F} d="M12 7c.7 2.2 2.9 3.1 2.9 5.9A2.9 2.9 0 0 1 9.1 12.9c0-1.1.5-1.9 1.2-2.4 0 1 .5 1.5 1 1.5.5-1.3.3-3 .7-5z"/>`,
+    forge: `<path ${S} d="M3 7.5h11.5l4 3-4 1.5"/><path ${S} d="M9.5 12v6"/><path ${S} d="M5 19h9"/>`,
+    shadow: `<path ${F} d="M12 2.8c3.4 0 5.8 2.3 5.8 5.4 0 2-1 3.4-1.9 4.7l.4 6.1H7.7l.4-6.1c-.9-1.3-1.9-2.7-1.9-4.7 0-3.1 2.4-5.4 5.8-5.4z"/>`,
+    backstab: `<circle ${S} cx="8.5" cy="12" r="5"/><path ${F} d="M21.5 3.5 12.6 13.6l1.9 1.9L23.4 5.4z"/>`,
+    mend: `<path ${S} d="M12 20.6S3.8 15.4 3.8 9.6A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 8.2 2.4c0 5.8-8.2 11-8.2 11z"/><path ${S} d="M12 9.6v4.6M9.7 11.9h4.6"/>`,
     // 通用圣物
     twin: `<circle ${S} cx="9" cy="12" r="6"/><circle ${S} cx="15" cy="12" r="6"/>`,
     flow: `<path ${S} d="M20 12a8 8 0 1 1-2.6-5.9"/><path ${F} d="M21 3v6h-6z"/>`,
@@ -63,16 +83,19 @@
   };
   const SKILL_GLYPH = {
     erin: { lmb: 'bolt', rmb: 'lance', q: 'slash', w: 'net', e: 'chain', r: 'thunder' },
-    rin: { lmb: 'shard', rmb: 'comet', q: 'crescent', w: 'nova', e: 'rain', r: 'glacier' },
-    jin: { lmb: 'flame', rmb: 'magma', q: 'blades', w: 'core', e: 'meteors', r: 'sun' },
-    lan: { lmb: 'arrow', rmb: 'pierce', q: 'tornado', w: 'vortex', e: 'gale', r: 'eye' },
+    rin: { lmb: 'shard', rmb: 'link', q: 'healring', w: 'ward', e: 'rain', r: 'sanctum' },
+    jin: { lmb: 'hammer', rmb: 'quake', q: 'bulwark', w: 'tornado', e: 'grasp', r: 'meteor' },
+    lan: { lmb: 'twinblade', rmb: 'blink', q: 'huntmark', w: 'swift', e: 'flurry', r: 'reap' },
   };
   const UNI_GLYPH = { u_twin: 'twin', u_flow: 'flow', u_after: 'glow', u_echo: 'echo', u_ember: 'ember', u_break: 'shatter',
     u_skill: 'sharp', u_cd: 'haste', u_ultE: 'energy', u_ult: 'sun', u_dot: 'ember', u_stun: 'nova', u_lmb: 'arrow', u_rmb: 'lance', u_lv: 'plus',
     u_x_surge: 'haste', u_x_soul: 'shatter', u_x_twin: 'twin', u_x_blood: 'drain', u_x_glass: 'breach', u_x_time: 'flow', u_x_chain: 'chain', u_x_greed: 'star', u_x_unstable: 'echo', u_x_offer: 'lance' };
   const EQUIP_GLYPH = { head: 'helmet', hands: 'gauntlet', body: 'armor', feet: 'boot', sphere: 'amulet', rope: 'ring' };   // 装备部位键 → 字形名
   const ARCH_GLYPH = { dmg: 'sharp', cd: 'haste', range: 'expand', tough: 'breach', fx: 'star', energy: 'energy', twin: 'twin', elite: 'hunt', count: 'plus', kill: 'drain',
-    mdmg: 'sharp', mcd: 'haste', mrange: 'expand', mtwin: 'twin', mcount: 'plus', menergy: 'energy' };      // 异变遗物的六种原型
+    mdmg: 'sharp', mcd: 'haste', mrange: 'expand', mtwin: 'twin', mcount: 'plus', menergy: 'energy',      // 异变遗物的六种原型
+    forge: 'forge', quake: 'quake', bulwark: 'bulwark', grasp: 'grasp',                                // 烬
+    backstab: 'backstab', shadow: 'shadow', huntmark: 'huntmark', swift: 'swift',                     // 岚
+    mend: 'mend', link: 'link', ward: 'ward', sanctum: 'sanctum' };                                    // 凛
 
   function shade(hex, k) { const n = parseInt(hex.slice(1), 16); const c = v => Math.max(0, Math.min(255, Math.round(v * k))); return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`; }
   function body(g, col) { return `<g transform="translate(12 12.6) scale(.7) translate(-12 -12)" color="rgba(0,0,0,.5)">${g}</g><g transform="translate(12 12) scale(.7) translate(-12 -12)" color="${col}">${g}</g>`; }

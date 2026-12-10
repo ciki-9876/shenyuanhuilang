@@ -24,6 +24,8 @@
     DUMMY_TIME: 30,                  // 木桩试炼的时长（秒）
     DUMMY_DECOYS: 3,                 // 木桩试炼里同时出现的小可爱数量
     DUMMY_REF: 0.33, DUMMY_GOLD: 1.5, DUMMY_SOUL: 0.6,    // 每打中木桩一次掉多少金币 / 符石
+    DUMMY_MELEE_BONUS: 1.5,         // 近战打木桩的补偿倍率：近战要贴上去、还会被小可爱挡住，比远程吃亏
+    MELEE_GUARD: 0.45,               // 近战角色常驻减伤的默认值：远程能风筝，近战只能站在怪堆里（还会被怪挡住走不出红圈）。角色可以在 basic.guard 里单独覆盖
     DUMMY_FRAG_EVERY: 6,              // 每打中多少次掉一片道具碎片
     DUMMY_FRAG_TIER1: 6, DUMMY_FRAG_TIER2: 14,      // 碎片达到多少，结算时给一次普通 / 精英品质的三选一
     DUMMY_BASE_SOUL: 20,              // 只要参加就有的保底符石
@@ -98,13 +100,22 @@
   // ---------------------------------------------------------------- 角色
   const T = (name, text, step, apply) => ({ name, text, step, apply });
   const E = (name, text, apply) => ({ name, text, apply });
+  const pctOf = x => Math.round(x * 100);                 // 0.6 → 60，写提示文案用
+  // 近战常驻减伤：远程能风筝，近战只能站在怪堆里（还会被怪挡住走不出红圈），所以按角色各补一档
+  const GUARD = { jin: 0.5, lan: 0.45 };
 
+  // 轻击的 every 是出手间隔（近战至少 1 秒、远程至少 0.4 秒）。pace = 放慢前的间隔 ÷ 现在的间隔：
+  // 按「次」结算的东西靠它折算——触发次数乘 pace（每 N 击变成每 N×pace 击），幅度除以 pace（回能、治疗、削韧、概率）。
+  // 这样每秒的回能 / 治疗 / 削韧 / 触发次数都和放慢之前一样，只是出手次数变少、每一下变重。
+  // 放慢前的间隔按 60 帧取整算：0.09 秒实际是 6 帧 = 0.1 秒，0.42 秒是 26 帧 = 0.433 秒，
+  // 再按实测校一遍：出手变重以后一锤清空一片、下一击容易落空，木桩和刷怪两种场景的输出会差一成以上，
+  // 所以 pace 不是纯按间隔算出来的：先按间隔配平，再按整局模拟的通关率往回校一档（岚和烬偏强、艾琳偏弱）。
   const CHARS = G.CHARS = {
     erin: {
       id: 'erin', name: '艾琳', title: '唤雷者', el: 'elec', starter: true,
       desc: '弹射与连锁并重的雷系术士，擅长同时压制一整群敌人。',
       base: { hp: 320, atk: 115, def: 80, spd: 105 }, grow: { hp: 40, atk: 12.5, def: 6.5 }, energyMax: 130,
-      basic: { name: '雷弹', mult: 2.48, tough: 2, every: 0.33 },
+      basic: { name: '雷弹', mult: 4.0, tough: 3.2, every: 0.4, pace: 0.62, energy: 1.61 },
       skill: { name: '蓄雷枪', mult: [1.5, 3.2], tough: [6, 14], energy: 6 },
       skills: {
         q: { name: '雷环', fx: 'sweep', mult: 2.6, tough: 10, cd: 6, range: 11, half: 0.95, knock: 8, cc: { type: 'stun', chance: 0.25, dur: 1 }, tip: '横扫身前 11 米并击退，25% 基础概率眩晕' },
@@ -113,7 +124,7 @@
       },
       ult: { name: '天雷', fx: 'meteor', mult: 6.5, tough: 30, cast: 16, radius: 7, delay: 0.6, tip: '落雷轰击准星位置' },
       talents: [
-        T('静电', '轻击命中时 {v}% 基础概率使目标触电', 15, (m, r) => { m.basicDot += 0.15 * r; }),
+        T('静电', '轻击命中时 {v}% 基础概率使目标触电', 9, (m, r) => { m.basicDot += 0.09 * r; }),      // 出手放慢后按节奏折算（原 15%）
         T('过载', '连锁闪电弹射次数 +{v}', 1, (m, r) => { m.eJumps += r; }),
         T('蓄势', '重击蓄力速度提高 {v}%', 15, (m, r) => { m.skillCharge += 0.15 * r; }),
         T('雷暴', '破韧增幅提高 {v}%', 12, (m, r) => { m.breakEffect += 0.12 * r; }),
@@ -121,7 +132,7 @@
       eidolons: [
         E('起手式', '开战时自带 60 点能量和 3 点技力', m => { m.startEnergy += 60; m.startSP += 3; }),
         E('感电', '连锁闪电每弹到一个敌人，该敌人 5 秒内受到的伤害提高 4%，最多叠加 6 层', m => { m.chainVuln += 0.04; }),
-        E('过载', '轻击每命中 10 次，自动触发一次连锁闪电（不进入冷却）', m => { m.autoChain += 10; }),
+        E('过载', '轻击每命中 6 次，自动触发一次连锁闪电（不进入冷却）', m => { m.autoChain += 6; }),      // 出手放慢后按节奏折算（原 10 次）
         E('雷云', '施放奥义后，所有法术冷却缩短 50%', m => { m.ultCdCut += 0.5; }),
         E('共鸣', '法术命中被眩晕或冻结的敌人时，该法术冷却缩短 0.3 秒', m => { m.cdOnStunHit += 0.3; }),
         E('万雷', '奥义能量上限降低 40%；施放奥义后 6 秒内，法术冷却流逝速度翻倍', m => { m.ultEnergy += 0.4 * CHARS.erin.energyMax; m.cdHaste += 1; }),
@@ -130,84 +141,90 @@
 
     rin: {
       id: 'rin', name: '凛', title: '霜猎手', el: 'ice',
-      desc: '靠冻结和破韧打出爆发，冰锥雨覆盖全场。',
+      desc: '边奶边输出：持续输出的同时治疗队友，队友越危险她越强。',
       base: { hp: 300, atk: 120, def: 72, spd: 108 }, grow: { hp: 38, atk: 13, def: 6 }, energyMax: 120,
-      basic: { name: '冰棱', mult: 0.58, tough: 2, every: 0.105, slow: 0.25 },
-      skill: { name: '冰枪', mult: [1.6, 3.4], tough: [6, 14], energy: 6 },
+      basic: { name: '冰晶霰弹', kind: 'bolt', mult: 1.92, tough: 4.8, every: 0.4, pace: 0.417, energy: 2.4, slow: 0.2, heal: 0.00048,
+        tip: '远程子弹。每次命中为自己和生命最低的队友各回复 0.05% 生命上限' },
+      skill: { name: '寒霜锁链', kind: 'link', mult: [1.6, 3.2], tough: [6, 14], energy: 6, jumps: 4, falloff: 0.85, radius: 7, shield: 0.001,
+        tip: '链式冰枪：命中第一个敌人后沿敌群传导 4 次，每次传导为生命最低的队友加 0.1% 生命上限的护盾' },
       skills: {
-        q: { name: '冰环', fx: 'sweep', mult: 2.4, tough: 10, cd: 6, range: 11, half: 0.95, knock: 4, cc: { type: 'freeze', chance: 0.5, dur: 1.5 }, tip: '横扫身前，50% 基础概率冻结 1.5 秒' },
-        w: { name: '霜星', fx: 'nova', mult: 1.4, tough: 8, cd: 14, radius: 10, cc: { type: 'freeze', chance: 1, dur: 3 }, tip: '冻结周围 10 米 3 秒' },
-        e: { name: '冰锥雨', fx: 'volley', mult: 0.9, tough: 3, cd: 9, count: 12, cast: 14, area: 6, radius: 1.6, tip: '在准星处降下 12 根冰锥，每根造成小范围伤害' },
+        q: { name: '冰愈之环', fx: 'healring', mult: 0, tough: 0, cd: 16, cast: 14, area: 6, dur: 5, heal: 0.003, slow: 0.4, tip: '在准星处放一个半径 6 米的冰环 5 秒：环内队友每秒回复 0.3% 生命上限，环内敌人减速 40%' },
+        w: { name: '霜华护盾', fx: 'shield', mult: 0, tough: 0, cd: 12, cast: 14, dur: 6, absorb: 0.15, dmg: 0.15, tip: '给生命最低的队友（没有就自己）套 6 秒护盾，护盾量相当于其 15% 生命上限；护盾期间该队友造成的伤害提高 15%' },
+        e: { name: '冰棱雨', fx: 'volley', mult: 0.9, tough: 3, cd: 9, count: 12, cast: 14, area: 6, radius: 1.6, heal: 0.0005, tip: '在准星处降下 12 根冰锥，每根命中时为范围内血量最低的队友回复 0.05% 生命上限' },
       },
-      ult: { name: '极寒陨星', fx: 'meteor', mult: 6, tough: 30, cast: 16, radius: 7, delay: 0.6, cc: { type: 'freeze', chance: 1, dur: 2 }, tip: '陨冰砸向准星位置并冻结 2 秒' },
+      ult: { name: '极寒圣域', fx: 'sanctum', mult: 2.5, tough: 20, cast: 16, radius: 6, freeze: 1.5, heal: 0.035, field: 6, fieldHeal: 0.003, tip: '以自己为中心冻结 6 米内的敌人 1.5 秒（想冻住怪就得贴上去），全队回复 3.5% 生命上限，并在脚下留下 6 秒治疗领域（每秒 0.3%）' },
       talents: [
         T('寒霜', '对被冻结或眩晕的敌人伤害提高 {v}%', 12, (m, r) => { m.vsStunned += 0.12 * r; }),
-        T('脆化', '破韧后目标防御降低 {v}%，持续 5 秒', 10, (m, r) => { m.defShredOnBreak += 0.1 * r; }),
+        T('愈疗', '治疗量提高 {v}%', 15, (m, r) => { m.heal += 0.15 * r; }),
         T('永冻', '冻结与眩晕时长提高 {v}%', 15, (m, r) => { m.freezeDur += 0.15 * r; }),
         T('冰心', '暴击率提高 {v}%', 6, (m, r) => { m.critRate += 0.06 * r; }),
       ],
       eidolons: [
         E('霜甲', '开战时获得相当于 30% 生命上限的护盾，护盾优先抵挡伤害', m => { m.startShield += 0.3; }),
         E('寒潮', '被冻结或眩晕的敌人被击杀时，冻结扩散到周围 4 米内的敌人（1.5 秒）', m => { m.freezeSpread += 1; }),
-        E('冰棱', '对被冻结或眩晕的敌人，轻击攻击间隔缩短 30%', m => { m.lmbHasteVsCc += 0.3; }),
-        E('极寒', '冻结与眩晕时长提高 50%，霜星冷却缩短 30%', m => { m.freezeDur += 0.5; m.wCd += 0.3; }),
+        E('溢流', '治疗溢出时，溢出量的 100% 变成护盾', m => { m.healOverflow += 1; }),
+        E('极寒', '冻结与眩晕时长提高 50%，冰愈之环冷却缩短 30%', m => { m.freezeDur += 0.5; m.qCd += 0.3; }),
         E('冰爆', '敌人从冻结或眩晕中醒来时，受到一次 300% 攻击力的冰属性伤害', m => { m.shatterOnWake += 3; }),
-        E('绝对零度', '奥义能量上限降低 30%；施放奥义后，所有敌人被冻结 2 秒', m => { m.ultEnergy += 0.3 * CHARS.rin.energyMax; m.ultFreezeAll += 2; }),
+        E('绝对零度', '奥义能量上限降低 30%；极寒圣域的冻结范围翻倍', m => { m.ultEnergy += 0.3 * CHARS.rin.energyMax; m.ultRadius += 1; }),
       ],
     },
 
     jin: {
       id: 'jin', name: '烬', title: '熔火匠', el: 'fire',
-      desc: '叠灼烧、炸团，敌人越多越强。',
-      base: { hp: 360, atk: 108, def: 90, spd: 98 }, grow: { hp: 46, atk: 11.6, def: 7.4 }, energyMax: 140,
-      basic: { name: '火球', mult: 0.7, tough: 2, every: 0.12, dot: 0.15 },
-      skill: { name: '炎枪', mult: [1.7, 3.6], tough: [7, 15], energy: 6, dot: 0.6 },
+      desc: '近战肉搏：贴上去叠灼烧，靠护盾和吸血站住，再一锤砸穿怪群。',
+      base: { hp: 400, atk: 108, def: 98, spd: 98 }, grow: { hp: 50, atk: 11.6, def: 7.8 }, energyMax: 140,
+      basic: { name: '熔锤连击', kind: 'melee', range: 2.6, half: 0.85, mult: 3.7, tough: 5.9, every: 1.0, pace: 0.514, energy: 1.95, nth: 3, nthMult: 2.6, nthRange: 3.4, nthDot: 1, nthKnock: 2, guard: GUARD.jin,
+        tip: '近战挥击：打身前扇形，不发射子弹。每第 3 击是重锤：范围更大、必定灼烧并击退。近战角色常驻 ' + pctOf(GUARD.jin) + '% 减伤' },
+      skill: { name: '裂地锤', kind: 'slam', mult: [3.0, 5.5], tough: [8, 18], energy: 6, r0: 2.2, r1: 3.6, reach: 6, cc: { type: 'stun', chance: 1, dur: 1 }, knock: 2.5,
+        tip: '蓄力时预览一个圆：蓄得越久落点越远、范围越大。松开砸地，眩晕并击退' },
       skills: {
-        q: { name: '炎环', fx: 'sweep', mult: 2.8, tough: 10, cd: 6.5, range: 11, half: 0.95, knock: 5, dot: 0.6, tip: '横扫身前，60% 基础概率灼烧' },
-        w: { name: '熔核', fx: 'vortex', mult: 3, tough: 12, cd: 13, cast: 16, radius: 6, pull: 5, delay: 0.8, dot: 0.8, tip: '把敌人吸向一点后引爆' },
-        e: { name: '流星火雨', fx: 'volley', mult: 1, tough: 3, cd: 9, count: 10, cast: 14, area: 6, radius: 1.8, dot: 0.3, tip: '在准星处降下 10 颗火流星，每颗造成小范围伤害' },
+        q: { name: '熔火护体', fx: 'buff', mult: 0, tough: 0, cd: 14, dur: 6, shield: 0.25, guard: 0.25, healOnHit: 0.012, dot: 1, tip: '自身增益：获得 25% 生命上限的护盾和 25% 减伤，持续 6 秒；期间近战命中回复生命并叠灼烧' },
+        w: { name: '余烬旋风', fx: 'spin', mult: 0.55, tough: 2, cd: 10, dur: 1.2, radius: 3.6, tick: 0.2, knock: 1, dot: 0.5, tip: '贴身旋转 1.2 秒：每 0.2 秒对周围造成伤害并击退，期间可以走动' },
+        e: { name: '熔核牵引', fx: 'pull', mult: 0.8, tough: 4, cd: 11, radius: 9, detonate: 1, tip: '把 9 米内的敌人拉到自己身前，并立刻让它们身上的灼烧结算一次' },
       },
-      ult: { name: '陨星', fx: 'meteor', mult: 8, tough: 34, cast: 16, radius: 7.5, delay: 0.7, dot: 1, tip: '巨型陨星砸向准星位置，必定灼烧' },
+      ult: { name: '陨星锻锤', fx: 'slam', mult: 7, tough: 32, cast: 8, radius: 5, delay: 0.5, field: 5, fieldMult: 0.4, dot: 1, tip: '跃起砸向准星（只能砸到 8 米内），留下 5 秒熔岩地带' },
       talents: [
+        T('锻打', '重锤（每第 3 击）的伤害提高 {v}%', 25, (m, r) => { m.nthMult += 0.25 * r; }),
+        T('熔甲', '熔火护体的护盾量提高 {v}%', 8, (m, r) => { m.qShield += 0.08 * r; }),
         T('引燃', '持续伤害提高 {v}%', 18, (m, r) => { m.dotDmg += 0.18 * r; }),
         T('余烬', '击杀敌人时引发爆炸，对周围造成攻击力 {v}% 的伤害', 60, (m, r) => { m.killExplode += 0.6 * r; }),
-        T('熔甲', '受到伤害后攻击力提高 {v}%，持续 3 秒', 6, (m, r) => { m.atkOnHit += 0.06 * r; }),
-        T('狂热', '能量恢复效率提高 {v}%', 8, (m, r) => { m.err += 0.08 * r; }),
       ],
       eidolons: [
-        E('余烬', '灼烧持续时间延长 100%，且施加时额外叠 1 层', m => { m.dotDur += 1; m.dotStacksOn += 1; }),
-        E('爆燃', '击杀被灼烧的敌人时引发爆炸，并把灼烧扩散到周围 4 米内的敌人', m => { m.killExplode += 1; m.dotSpreadOnKill += 1; }),
-        E('熔炉', '灼烧每次结算为烬回复 1 点能量', m => { m.energyOnDot += 1; }),
-        E('烈焰之种', '对灼烧中的敌人，重击蓄力速度提高 100%、伤害提高 40%', m => { m.rmbVsDot += 0.4; m.rmbHasteVsDot += 1; }),
+        E('锻炉', '开战时自带 40 点能量和 3 点技力', m => { m.startEnergy += 40; m.startSP += 3; }),
+        E('灼甲', '敌人身上每层灼烧为烬提供 2% 生命上限的护盾（最多 10 层）', m => { m.dotShield += 0.02; }),
+        E('连锤', '重锤不再需要第 3 击：每第 2 击就是重锤', m => { m.nthEvery = 2; }),
+        E('熔火之心', '熔火护体期间，每次命中额外回复 2% 生命上限', m => { m.qHeal += 0.01; }),      // 出手放慢后按节奏折算（原 1%）
         E('薪火', '击杀被灼烧的敌人时，回复 4% 生命并获得 1 点技力', m => { m.healOnKill += 0.04; m.killSP += 1; }),
-        E('焚世', '奥义能量上限降低 40%；奥义命中时立即引爆目标身上的灼烧，每层结算 3 次', m => { m.ultEnergy += 0.4 * CHARS.jin.energyMax; m.ultDetonate += 3; }),
+        E('焚世', '奥义能量上限降低 40%；陨星锻锤的熔岩地带持续时间 +5 秒', m => { m.ultEnergy += 0.4 * CHARS.jin.energyMax; m.ultFieldDur += 5; }),
       ],
     },
 
     lan: {
       id: 'lan', name: '岚', title: '游侠', el: 'wind',
-      desc: '出手极快，靠风化叠层和击退掌控距离。',
-      base: { hp: 290, atk: 110, def: 70, spd: 115 }, grow: { hp: 36, atk: 11.8, def: 5.8 }, energyMax: 110,
-      basic: { name: '风矢', mult: 0.5, tough: 1.5, every: 0.085 },
-      skill: { name: '贯风箭', mult: [1.4, 3], tough: [5, 12], energy: 5 },
+      desc: '近战刺客：标记目标、影袭到背后连刺，引爆风化后一击收割。',
+      base: { hp: 390, atk: 110, def: 96, spd: 115 }, grow: { hp: 50, atk: 11.8, def: 7.8 }, energyMax: 110,
+      basic: { name: '双刃连刺', kind: 'melee', range: 2.3, half: 0.9, mult: 5.4, tough: 11.5, every: 1.0, pace: 0.13, energy: 7.7, back: 1, nth: 4, nthDot: 1, nthCrit: 1, heal: 0.0192, guard: GUARD.lan,
+        tip: '极短距离的近战连刺，每次命中回复 1.9% 生命上限。近战角色常驻 ' + pctOf(GUARD.lan) + '% 减伤。从目标背后命中必定暴击；每第 4 击必定暴击' },
+      skill: { name: '影袭', kind: 'blink', mult: [2.2, 3.4], tough: [5, 10], energy: 5, reach: 7, stacks: 2, guard: 0.4, guardDur: 2,
+        tip: '位移技：瞬移到准星所指敌人的背后（最远 7 米），落地一击并叠 2 层风化；落地后 2 秒内受到的伤害降低 40%' },
       skills: {
-        q: { name: '回风斩', fx: 'sweep', mult: 1.5, tough: 7, cd: 5.5, range: 11, half: 0.95, knock: 10, hits: 2, tip: '连续横扫身前两次并大幅击退' },
-        w: { name: '飓风', fx: 'vortex', mult: 2.4, tough: 10, cd: 13, cast: 16, radius: 6.5, pull: 6, delay: 0.9, dot: 0.5, tip: '把敌人卷向一点后撕碎' },
-        e: { name: '风刃链', fx: 'chain', mult: 2, tough: 6, cd: 8.5, cast: 14, jumps: 9, falloff: 0.9, radius: 9, dot: 0.6, tip: '从准星目标（没压着就沿准星方向）起弹射 9 次，60% 基础概率附加风化' },
+        q: { name: '风痕标记', fx: 'mark', mult: 0, tough: 0, cd: 12, cast: 14, area: 5, dur: 6, vuln: 0.25, tip: '标记准星半径 5 米内的敌人 6 秒：被标记的敌人受到的伤害提高 25%' },
+        w: { name: '疾风步', fx: 'dash', mult: 0, tough: 0, cd: 8, dist: 4.5, dur: 3, haste: 0.6, guard: 0.35, tip: '朝移动方向（没按方向就朝准星）冲刺 4.5 米，之后 3 秒内攻速 +60%、必定暴击、受到的伤害降低 35%' },
+        e: { name: '千刃乱舞', fx: 'flurry', mult: 0.5, tough: 2, cd: 11, radius: 3, hits: 6, gap: 0.25, detonate: 1, tip: '自身周围 3 米内连斩 6 次，最后一击引爆目标身上的风化' },
       },
-      ult: { name: '风暴眼', fx: 'meteor', mult: 5.5, tough: 28, cast: 16, radius: 8, delay: 0.5, dot: 1, tip: '风暴在准星位置炸开，必定附加风化' },
+      ult: { name: '风暴收割', fx: 'reap', mult: 3.2, tough: 10, cast: 16, max: 8, tip: '对所有被标记的敌人各瞬移斩击一次（最多 8 个），每击杀一个刷新 Q 和 E' },
       talents: [
         T('疾风', '速度提高 {v}', 4, (m, r) => { m.spdFlat += 4 * r; }),
-        T('连斩', '每第 5 发轻击伤害提高 {v}%', 50, (m, r) => { m.basicExtraMult += 0.5 * r; }),
+        T('背刺', '背击的暴击伤害提高 {v}%', 30, (m, r) => { m.backCrit += 0.3 * r; }),
         T('裂风', '风化层数上限提高 {v}', 1, (m, r) => { m.dotStacks += r; }),
         T('追猎', '对破韧（眩晕中）的敌人伤害提高 {v}%', 12, (m, r) => { m.vsStunned += 0.12 * r; }),
       ],
       eidolons: [
-        E('追风', '施放法术后 2.5 秒内，轻击攻击间隔缩短 40%', m => { m.hasteAfterSkill += 0.4; }),
+        E('追风', '疾风步冷却缩短 30%', m => { m.wCd += 0.3; }),
         E('回流', '击破敌人后，所有法术冷却缩短 3 秒', m => { m.cdCutOnBreak += 3; }),
         E('裂空', '风化层数上限提高 3；风化每层使目标移动速度降低 5%', m => { m.dotStacks += 3; m.dotSlow += 0.05; }),
-        E('风佑', '每次施放法术，回复 3% 生命', m => { m.healOnCast += 0.03; }),
-        E('千刃', '风刃链弹射次数翻倍', m => { m.eDouble += 1; }),
+        E('残影', '影袭落地后 2 秒内必定暴击', m => { m.blinkCrit += 2; }),
+        E('千刃', '千刃乱舞的斩击次数 +3', m => { m.eCount += 3; }),
         E('风暴之眼', '施放奥义后立即刷新所有法术冷却', m => { m.ultRefresh += 1; }),
       ],
     },
@@ -228,28 +245,28 @@
       R('erin_r', 'r', '天谴', '天雷变为连环落雷：0.35 秒后在落点周围再落下 2 道，每道造成 60% 攻击力的伤害', m => { m.ultMulti += 2; m.ultMultiMult += 0.6; }),
     ],
     rin: [
-      R('rin_lmb', 'lmb', '碎冰棱', '轻击每第 4 发必定冻结目标 1.5 秒，并造成 3 倍伤害', m => { m.lmbNth += 4; m.lmbNthMult += 2; m.lmbNthFreeze += 1.5; }),
-      R('rin_rmb', 'rmb', '冰川之枪', '重击蓄满时，命中路径上的所有敌人都会被冻结 2 秒', m => { m.rmbFreeze += 2; }),
-      R('rin_q', 'q', '极寒光环', '冰环变为持续 5 秒的极寒光环：每 0.5 秒对身前范围内的敌人造成 40% 攻击力的伤害并减速 50%', m => { m.qField += 5; m.qFieldMult += 0.4; m.qFieldSlow += 0.5; }),
-      R('rin_w', 'w', '绝对零度', '霜星冻结时间延长 3 秒，被冻结的敌人受到的伤害提高 30%，持续 4 秒', m => { m.wDur += 3; m.wVuln += 0.3; }),
-      R('rin_e', 'e', '暴风雪', '冰锥雨变为持续 3 秒的暴风雪：每 0.5 秒降下一波冰锥', m => { m.eRain += 3; }),
-      R('rin_r', 'r', '永冬', '极寒陨星落地后留下 4 秒的冰封领域：每 0.5 秒对范围内敌人造成 40% 攻击力的伤害并减速 50%', m => { m.ultField += 4; m.ultFieldMult += 0.4; }),
+      R('rin_lmb', 'lmb', '霜华回响', '轻击的治疗量提高 100%，溢出部分转化为护盾', m => { m.lmbHeal += 1; m.healOverflow += 1; }),
+      R('rin_rmb', 'rmb', '冰封链接', '寒霜锁链的传导次数 +3；每次传导为生命最低的队友净化持续伤害', m => { m.linkJumps += 3; m.linkCleanse += 1; }),
+      R('rin_q', 'q', '极寒愈域', '冰愈之环的范围扩大 30%、持续时间 +2 秒；环内的敌人每跳 20% 基础概率被冻结', m => { m.qRange += 0.3; m.qDur += 2; m.qFreeze += 0.2; }),
+      R('rin_w', 'w', '永冻护甲', '霜华护盾的吸收量提高 50%；护盾破裂时冻结周围 4 米内的敌人 1.5 秒', m => { m.shieldAbs += 0.5; m.shieldBreak += 1.5; }),
+      R('rin_e', 'e', '暴雪疗愈', '冰棱雨每根冰锥的治疗量提高 100%，并为范围内队友净化持续伤害', m => { m.eHeal += 1; m.eCleanse += 1; }),
+      R('rin_r', 'r', '绝对零度', '极寒圣域的冻结时间 +2 秒，全队回复量 +15%', m => { m.sanctumFreeze += 2; m.sanctumHeal += 0.15; }),
     ],
     jin: [
-      R('jin_lmb', 'lmb', '熔火弹', '轻击命中时发生爆炸，对周围敌人造成 50% 攻击力的伤害，并必定灼烧', m => { m.lmbBlast += 0.5; m.lmbDot += 1; }),
-      R('jin_rmb', 'rmb', '陨火长枪', '重击命中后 0.8 秒，在命中点落下陨石，对范围内敌人造成 220% 攻击力的伤害', m => { m.rmbMeteor += 2.2; }),
-      R('jin_q', 'q', '烈焰风暴', '炎环连续横扫 3 次，每次都能点燃敌人', m => { m.qRepeat += 3; }),
-      R('jin_w', 'w', '裂变熔核', '熔核引爆后分裂成 3 个小熔核，每个对范围内敌人造成 120% 攻击力的伤害', m => { m.wSplit += 3; m.wSplitMult += 1.2; }),
-      R('jin_e', 'e', '火雨', '流星火雨变为持续 4 秒的火雨：每 0.4 秒降下一波流星', m => { m.eRain += 4; }),
-      R('jin_r', 'r', '熔毁', '陨星命中后，范围内敌人身上的灼烧立刻结算 2 次', m => { m.ultDetonate += 2; }),
+      R('jin_lmb', 'lmb', '锻锤余震', '重锤砸地留下 2 秒熔岩，范围内的敌人每秒受到 60% 攻击力的伤害并灼烧', m => { m.nthLava += 2; m.nthLavaMult += 0.6; }),
+      R('jin_rmb', 'rmb', '裂地余波', '裂地锤砸地后向四周扩散 3 道冲击波，每道造成 40% 攻击力的伤害', m => { m.slamWave += 3; m.slamWaveMult += 0.4; }),
+      R('jin_q', 'q', '不灭熔炉', '熔火护体持续时间 +3 秒、护盾量 +15%；期间每次被击中反弹 1 层灼烧', m => { m.qDur += 3; m.qShield += 0.15; m.qThorns += 1; }),
+      R('jin_w', 'w', '旋风余烬', '余烬旋风持续时间 +0.8 秒，每一击必定叠 1 层灼烧', m => { m.spinDur += 0.8; m.spinDot += 1; }),
+      R('jin_e', 'e', '熔核坍缩', '熔核牵引的范围 +3 米，被拉过来的敌人眩晕 1 秒', m => { m.pullRange += 3; m.pullStun += 1; }),
+      R('jin_r', 'r', '陨星余温', '陨星锻锤的熔岩地带持续时间 +4 秒，范围内的队友获得 15% 减伤', m => { m.ultFieldDur += 4; m.ultFieldGuard += 0.15; }),
     ],
     lan: [
-      R('lan_lmb', 'lmb', '疾风连矢', '轻击每次射出 3 支风矢', m => { m.lmbFan += 2; }),
-      R('lan_rmb', 'rmb', '破空箭', '重击蓄满时必定暴击，暴击伤害提高 80%，并击退路径上的所有敌人', m => { m.rmbAlwaysCrit += 1; m.rmbCritDmg += 0.8; m.rmbKnock += 6; }),
-      R('lan_q', 'q', '龙卷', '回风斩变为持续 4 秒的龙卷：每 0.5 秒对身前范围内的敌人造成 40% 攻击力的伤害并击退', m => { m.qField += 4; m.qFieldMult += 0.4; m.qFieldKnock += 2; }),
-      R('lan_w', 'w', '风眼', '飓风持续时间延长 3 秒，吸附范围扩大 50%', m => { m.wLong += 3; m.wRange += 0.5; }),
-      R('lan_e', 'e', '千刃', '风刃链弹射次数翻倍，每次弹射额外附加 2 层风化', m => { m.eDouble += 1; m.eStacks += 2; }),
-      R('lan_r', 'r', '风眼', '风暴眼落地后把周围敌人吸向中心，1 秒后以 50% 伤害再炸一次', m => { m.ultEcho += 1; m.ultEchoMult += 0.5; }),
+      R('lan_lmb', 'lmb', '背刺本能', '背击的暴击伤害提高 60%；每第 4 击回复 0.5 点技力', m => { m.backCrit += 0.6; m.nthSp += 0.5; }),
+      R('lan_rmb', 'rmb', '连环影袭', '影袭不再消耗技力，但伤害降低 30%；击杀后立即可以再次影袭', m => { m.blinkFree += 1; m.rmbDmg -= 0.3; m.blinkReset += 1; }),
+      R('lan_q', 'q', '猎杀印记', '被标记的敌人受到的伤害由 25% 提高到 45%，标记持续时间 +3 秒', m => { m.markVuln += 0.2; m.markDur += 3; }),
+      R('lan_w', 'w', '残影', '疾风步在起点留下残影，1 秒后爆炸并标记周围 4 米内的敌人', m => { m.dashEcho += 1; }),
+      R('lan_e', 'e', '千刃回旋', '千刃乱舞最后一击引爆风化时，结算次数翻倍', m => { m.flurryDetMul += 1; }),
+      R('lan_r', 'r', '风暴之眼', '风暴收割每击杀一个敌人，全队获得 2 点技力', m => { m.reapSp += 2; }),
     ],
   };
   // 通用圣物：强度略低于专属，但人人可用（需要你有对应的技能才生效）
@@ -257,7 +274,7 @@
     R('u_twin', null, '双生', '每个法术有 25% 概率额外施放一次', m => { m.castDouble += 0.25; }),
     R('u_flow', null, '回流', '施放奥义后，所有法术冷却立即刷新', m => { m.ultRefresh += 1; }),
     R('u_after', null, '余晖', '重击命中后 3 秒内，轻击伤害提高 60%', m => { m.rmbToLmb += 0.6; }),
-    R('u_echo', null, '回响', '轻击每命中 12 次，所有法术冷却缩短 1 秒', m => { m.lmbCdr += 1; }),
+    R('u_echo', null, '回响', '轻击每命中 12 次，所有法术冷却缩短 1 秒（出手慢的角色按节奏折算次数）', m => { m.lmbCdr += 1; }),
     R('u_ember', null, '余烬', '敌人身上的持续伤害持续时间延长 100%', m => { m.dotDur += 1; }),
     R('u_break', null, '崩解', '破韧时额外引发一次爆炸，对周围敌人造成 150% 破韧伤害并眩晕 1 秒', m => { m.breakBlast += 1.5; }),
   ];
@@ -273,7 +290,7 @@
     R('u_x_time', null, '异变·时蚀', '奥义能量上限降低 50%；但施放奥义后 8 秒内受到的伤害提高 25%', m => { m.ultCost += 0.5; m.vulnAfterUlt += 0.25; }),
     R('u_x_chain', null, '异变·连锁反应', '击杀敌人时 30% 概率免费触发一次奥义；但奥义伤害降低 30%', m => { m.ultOnKill += 0.3; m.ultMult -= 0.3; }),
     R('u_x_greed', null, '异变·贪婪', '金币和符石获取翻倍；但每间战斗房开始时损失 5% 生命上限', m => { m.goldMul += 1; m.soulMul += 1; m.roomHpLoss += 0.05; }),
-    R('u_x_unstable', null, '异变·不稳', '轻击每次额外射出 2 发；但有 12% 概率哑火（这一发打空）', m => { m.lmbFan += 2; m.lmbFizzle += 0.12; }),
+    R('u_x_unstable', null, '异变·不稳', '轻击每次额外射出 2 发（近战角色改为挥砍范围扩大）；但有 12% 概率哑火（这一发打空）', m => { m.lmbFan += 2; m.lmbFizzle += 0.12; }),
     R('u_x_offer', null, '异变·献祭', '重击伤害提高 120%；但每次重击消耗 2 点技力', m => { m.rmbDmg += 1.2; m.rmbSpCost += 1; }),
   ];
 
@@ -290,9 +307,9 @@
     { k: 'cd', n: '急速', b: 0.08, f: (v, s) => s === 'r' ? `奥义能量上限降低 ${pct(v)}%` : s === 'lmb' ? `攻击间隔缩短 ${pct(v)}%` : s === 'rmb' ? `蓄力时间缩短 ${pct(v)}%` : `冷却缩短 ${pct(v)}%`, a: (m, s, v) => { if (s === 'r') m.ultCost += v; else m[s + 'Cd'] += v; } },
     { k: 'range', n: '广域', b: 0.12, f: (v, s) => s === 'r' ? `奥义范围扩大 ${pct(v)}%` : s === 'lmb' ? `轻击射程提高 ${pct(v)}%` : s === 'rmb' ? `光束宽度扩大 ${pct(v)}%` : `范围扩大 ${pct(v)}%`, a: (m, s, v) => { if (s === 'lmb') m.lmbRange += v; else if (s === 'r') m.ultRadius += v; else m[s + 'Range'] += v; } },
     { k: 'tough', n: '破势', b: 0.25, f: (v, s) => s === 'r' ? `奥义削韧提高 ${pct(v)}%` : `削韧提高 ${pct(v)}%`, a: (m, s, v) => { if (s === 'r') m.ultTough += v; else m[s + 'Tough'] += v; } },
-    { k: 'fx', n: '精通', b: 0.2, f: (v, s) => s === 'r' ? `奥义的控制与异常概率提高 ${pct(v)}%` : s === 'lmb' || s === 'rmb' ? `附加异常的概率提高 ${pct(v)}%` : `控制与异常的概率和时长提高 ${pct(v)}%`, a: (m, s, v) => { if (s === 'r') m.ultFx += v; else m[s + 'Fx'] += v; } },
+    { k: 'fx', n: '精通', b: 0.2, f: (v, s, k) => s === 'r' ? `奥义的控制与异常概率提高 ${pct(v)}%` : s === 'lmb' ? `附加异常的概率提高 ${pct(Math.min(1, v / k))}%` : s === 'rmb' ? `附加异常的概率提高 ${pct(v)}%` : `控制与异常的概率和时长提高 ${pct(v)}%`, a: (m, s, v, k) => { if (s === 'r') m.ultFx += v; else m[s + 'Fx'] += s === 'lmb' ? Math.min(1, v / k) : v; } },      // 轻击按节奏折算
     { k: 'energy', n: '回能', b: 0.5, f: (v, s) => s === 'r' ? `施放奥义后返还 ${Math.round(v * 24)} 点能量` : `每次命中回复 ${cnt(v)} 点能量`, a: (m, s, v) => { if (s === 'r') m.ultRefund += Math.round(v * 24); else m[s + 'Energy'] += cnt(v); } },
-    { k: 'twin', n: '双生', b: 0.06, f: (v, s) => s === 'r' ? `有 ${pct(v)}% 概率不消耗能量再放一次奥义` : `有 ${pct(v)}% 概率额外触发一次`, a: (m, s, v) => { if (s === 'r') m.ultTwin += v; else m[s + 'Twin'] += v; } },
+    { k: 'twin', n: '双生', b: 0.06, f: (v, s, k) => s === 'r' ? `有 ${pct(v)}% 概率不消耗能量再放一次奥义` : `有 ${pct(s === 'lmb' ? Math.min(0.75, v / k) : v)}% 概率额外触发一次`, a: (m, s, v, k) => { if (s === 'r') m.ultTwin += v; else m[s + 'Twin'] += s === 'lmb' ? Math.min(0.75, v / k) : v; } },
     { k: 'elite', n: '猎首', b: 0.15, f: (v, s) => s === 'r' ? `奥义对精英与首领伤害提高 ${pct(v)}%` : `对精英与首领伤害提高 ${pct(v)}%`, a: (m, s, v) => { if (s === 'r') m.ultElite += v; else m[s + 'Elite'] += v; } },
     { k: 'count', n: '增殖', b: 0.6, f: (v, s) => s === 'r' ? `奥义额外落下 ${cnt(v)} 道（每道 50% 伤害）` : ({ lmb: `每次额外射出 ${cnt(v)} 支`, rmb: `蓄满时额外发射 ${cnt(v)} 道`, q: `额外命中 ${cnt(v)} 次`, w: `额外触发 ${cnt(v)} 次`, e: `数量增加 ${cnt(v)}` })[s], a: (m, s, v) => { if (s === 'r') m.ultMulti += cnt(v); else m[s + 'Count'] += cnt(v); } },
     { k: 'kill', n: '汲取', b: 0.006, f: (v, s) => s === 'r' ? `奥义击杀敌人时回复 ${pct(v, 1)}% 生命` : `击杀敌人时回复 ${pct(v, 1)}% 生命`, a: (m, s, v) => { if (s === 'r') m.ultKill += v; else m[s + 'Kill'] += v; } },
@@ -312,14 +329,14 @@
   // 异变遗物的六种原型：正收益约为常规遗物的 2–3 倍，各带一个负面效果。v 是「基础值 × 品质倍率」。
   const MUT_BASE = { mdmg: 0.26, mcd: 0.2, mrange: 0.24, mtwin: 0.14, mcount: 1.5, menergy: 2.5 };
   const MUT_ARCH = [
-    { k: 'mdmg', n: '锋锐', pos: (v, s, n) => `「${n}」伤害提高 ${pct(v)}%`, neg: (v, s) => `每次${s === 'lmb' ? '射击' : '施放'}损失 ${pct(v * (s === 'lmb' ? 0.012 : 0.04), 1)}% 生命上限`,
-      a: (m, s, v) => { if (s === 'r') m.ultMult += v; else m[s + 'Dmg'] += v; m[s + 'HpCost'] += v * 0.04; } },
+    { k: 'mdmg', n: '锋锐', pos: (v, s, n) => `「${n}」伤害提高 ${pct(v)}%`, neg: (v, s, n, k) => `每次${s === 'lmb' ? '射击' : '施放'}损失 ${pct(v * (s === 'lmb' ? 0.012 / k : 0.04), 1)}% 生命上限`,
+      a: (m, s, v, k) => { if (s === 'r') m.ultMult += v; else m[s + 'Dmg'] += v; m[s + 'HpCost'] += s === 'lmb' ? v * 0.04 / k : v * 0.04; } },
     { k: 'mcd', n: '急速', pos: (v, s, n) => `「${n}」冷却缩短 ${pct(v)}%`, neg: (v, s, n) => `「${n}」伤害降低 10%`,
       a: (m, s, v) => { if (s === 'r') { m.ultCost += v; m.ultMult -= 0.1; } else { m[s + 'Cd'] += v; m[s + 'Dmg'] -= 0.1; } } },
     { k: 'mrange', n: '广域', pos: (v, s, n) => s === 'lmb' ? `「${n}」射程提高 ${pct(v)}%` : `「${n}」范围扩大 ${pct(v)}%`, neg: (v, s, n) => s === 'r' ? '奥义能量上限提高 8%' : `「${n}」冷却延长 12%`,
       a: (m, s, v) => { if (s === 'lmb') m.lmbRange += v; else if (s === 'r') { m.ultRadius += v; m.ultCost -= 0.08; } else { m[s + 'Range'] += v; m[s + 'Cd'] -= 0.12; } } },
-    { k: 'mtwin', n: '双生', pos: (v, s, n) => `「${n}」有 ${pct(v)}% 概率额外触发一次`, neg: (v, s) => `每次${s === 'lmb' ? '射击' : '施放'}损失 ${s === 'lmb' ? '0.45' : '1.5'}% 生命上限`,
-      a: (m, s, v) => { if (s === 'r') m.ultTwin += v; else m[s + 'Twin'] += v; m[s + 'HpCost'] += 0.015; } },
+    { k: 'mtwin', n: '双生', pos: (v, s, n, k) => `「${n}」有 ${pct(s === 'lmb' ? Math.min(0.75, v / k) : v)}% 概率额外触发一次`, neg: (v, s, n, k) => `每次${s === 'lmb' ? '射击' : '施放'}损失 ${s === 'lmb' ? Math.round(0.45 / k * 10) / 10 : '1.5'}% 生命上限`,
+      a: (m, s, v, k) => { if (s === 'r') m.ultTwin += v; else m[s + 'Twin'] += s === 'lmb' ? Math.min(0.75, v / k) : v; m[s + 'HpCost'] += s === 'lmb' ? 0.015 / k : 0.015; } },
     { k: 'mcount', n: '增殖', pos: (v, s) => ({ lmb: `每次额外射出 ${cnt(v)} 支`, rmb: `蓄满时额外发射 ${cnt(v)} 道`, q: `额外命中 ${cnt(v)} 次`, w: `额外触发 ${cnt(v)} 次`, e: `数量增加 ${cnt(v)}`, r: `奥义额外落下 ${cnt(v)} 道` })[s], neg: (v, s, n) => `「${n}」伤害降低 10%`,
       a: (m, s, v) => { if (s === 'r') { m.ultMulti += cnt(v); m.ultMult -= 0.1; } else { m[s + 'Count'] += cnt(v); m[s + 'Dmg'] -= 0.1; } } },
     { k: 'menergy', n: '回能', pos: (v, s, n) => s === 'r' ? `施放「${n}」后返还 ${cnt(v)} 点能量` : `「${n}」每次命中回复 ${cnt(v)} 点能量`, neg: () => '奥义能量上限提高 10%',
@@ -327,36 +344,82 @@
   ];
   /** 某个角色能在黑市买到的异变遗物：每个角色 12 种（5 个技能 + 奥义的「锋锐」，再加 6 种其他原型）。 */
   G.mutItemsFor = function (charId) {
-    const out = [], pairs = [['lmb', 'mdmg'], ['rmb', 'mdmg'], ['q', 'mdmg'], ['w', 'mdmg'], ['e', 'mdmg'], ['r', 'mdmg'], ['lmb', 'mcount'], ['rmb', 'mcd'], ['q', 'mrange'], ['w', 'mtwin'], ['e', 'menergy'], ['r', 'mcd']];
+    const pace = CHARS[charId].basic.pace || 1, out = [], pairs = [['lmb', 'mdmg'], ['rmb', 'mdmg'], ['q', 'mdmg'], ['w', 'mdmg'], ['e', 'mdmg'], ['r', 'mdmg'], ['lmb', 'mcount'], ['rmb', 'mcd'], ['q', 'mrange'], ['w', 'mtwin'], ['e', 'menergy'], ['r', 'mcd']];
     for (const [slot, k] of pairs) {
       const A = MUT_ARCH.find(x => x.k === k), K = G.skillOf(charId, slot), b = MUT_BASE[k];
-      out.push({ id: charId + '_' + slot + '_' + k, slot, mut: true, name: '异变·' + K.name + '·' + A.n, desc: rar => A.pos(b * G.ITEM_TIERS[rar].v, slot, K.name) + '；但' + A.neg(b * G.ITEM_TIERS[rar].v, slot, K.name), apply: (m, rar) => A.a(m, slot, b * G.ITEM_TIERS[rar].v) });
+      out.push({ id: charId + '_' + slot + '_' + k, slot, mut: true, name: '异变·' + K.name + '·' + A.n, desc: rar => A.pos(b * G.ITEM_TIERS[rar].v, slot, K.name, pace) + '；但' + A.neg(b * G.ITEM_TIERS[rar].v, slot, K.name, pace), apply: (m, rar) => A.a(m, slot, b * G.ITEM_TIERS[rar].v, pace) });
     }
     return out;
   };
   /** 某个角色能在黑市买到的异变圣物：10 种通用异变圣物里还没拿过的。 */
   G.mutRelicsFor = function (charId, owned) { return G.MUT_RELICS.filter(r => !(owned || []).includes(r.id)); };
-  /** 某个角色能拿到的全部遗物：轻击 / 重击 / 3 个法术 / 奥义共 6 个技能 × 10 种 + 10 种通用。desc(rar) / apply(m, rar) 按品质给数值。 */
+  // 角色专属的遗物原型：通用十种是「伤害 / 冷却 / 范围」这套，对近战和奶妈来说常常是白板，所以每个套路另配四种。
+  // 写法：[槽位, 原型键, 名字, 基础值, 说明, 作用]。数值 = 基础值 × 品质倍率。
+  const EXTRA = {
+    jin: [
+      ['lmb', 'forge', '锻锤', 0.25, v => '重锤（每第 3 击）的伤害提高 ' + pct(v) + '%', (m, v) => { m.nthMult += v; }],
+      ['rmb', 'quake', '震地', 0.12, v => '裂地锤的范围扩大 ' + pct(v) + '%', (m, v) => { m.rmbRange += v; }],
+      ['q', 'bulwark', '坚壁', 0.08, v => '熔火护体的护盾量提高 ' + pct(v) + '%', (m, v) => { m.qShield += v; }],
+      ['e', 'grasp', '牵引', 0.6, v => '熔核牵引的范围扩大 ' + (Math.round(v * 10) / 10) + ' 米', (m, v) => { m.pullRange += v; }],
+    ],
+    lan: [
+      ['lmb', 'backstab', '背刺', 0.25, v => '背击的暴击伤害提高 ' + pct(v) + '%', (m, v) => { m.backCrit += v; }],
+      ['rmb', 'shadow', '影步', 0.12, v => '影袭的位移距离提高 ' + pct(v) + '%', (m, v) => { m.rmbRange += v; }],
+      ['q', 'huntmark', '猎印', 0.05, v => '风痕标记的易伤提高 ' + pct(v) + ' 个百分点', (m, v) => { m.markVuln += v; }],
+      ['w', 'swift', '迅影', 0.08, v => '疾风步的冷却缩短 ' + pct(v) + '%', (m, v) => { m.wCd += v; }],
+    ],
+    rin: [
+      ['lmb', 'mend', '愈疗', 0.3, v => '轻击的治疗量提高 ' + pct(v) + '%', (m, v) => { m.lmbHeal += v; }],
+      ['rmb', 'link', '链接', 0.5, v => '寒霜锁链的传导次数 +' + cnt(v), (m, v) => { m.linkJumps += cnt(v); }],
+      ['w', 'ward', '霜护', 0.2, v => '霜华护盾的吸收量提高 ' + pct(v) + '%', (m, v) => { m.shieldAbs += v; }],
+      ['r', 'sanctum', '圣域', 0.06, v => '极寒圣域的全队回复量提高 ' + pct(v) + ' 个百分点', (m, v) => { m.sanctumHeal += v; }],
+    ],
+  };
+  /** 某个角色能拿到的全部遗物：轻击 / 重击 / 3 个法术 / 奥义共 6 个技能 × 10 种 + 该角色专属的 4 种 + 10 种通用。desc(rar) / apply(m, rar) 按品质给数值。 */
   G.itemsFor = function (charId) {
-    const C = CHARS[charId], out = [];
+    const C = CHARS[charId], pace = C.basic.pace || 1, out = [];
     for (const slot of ['lmb', 'rmb', 'q', 'w', 'e', 'r']) {
       const K = G.skillOf(charId, slot);                 // 奥义在 C.ult 里，不在 C.skills 里
       for (const A of ARCH) {
-        out.push({ id: charId + '_' + slot + '_' + A.k, slot, name: K.name + '·' + A.n, desc: rar => A.f(A.b * G.ITEM_TIERS[rar].v, slot), apply: (m, rar) => A.a(m, slot, A.b * G.ITEM_TIERS[rar].v) });
+        out.push({ id: charId + '_' + slot + '_' + A.k, slot, name: K.name + '·' + A.n, desc: rar => A.f(A.b * G.ITEM_TIERS[rar].v, slot, pace), apply: (m, rar) => A.a(m, slot, A.b * G.ITEM_TIERS[rar].v, pace) });
+      }
+      for (const X of (EXTRA[charId] || []).filter(x => x[0] === slot)) {
+        out.push({ id: charId + '_' + slot + '_' + X[1], slot, name: K.name + '·' + X[2], desc: rar => X[4](X[3] * G.ITEM_TIERS[rar].v), apply: (m, rar) => X[5](m, X[3] * G.ITEM_TIERS[rar].v) });
       }
     }
     for (const U of UNI) out.push({ id: U.id, slot: null, name: U.name, desc: rar => U.f(U.b * G.ITEM_TIERS[rar].v), apply: (m, rar) => U.a(m, U.b * G.ITEM_TIERS[rar].v) });
     return out;
   };
-  // 内部槽位 id 仍是 q / w / e（大量修正键按它命名）；实际按键和显示名以这里为准：法术是 Q / E / F，W 留给移动
-  G.SLOT_NAME = { lmb: '轻击', rmb: '重击', q: '法术 Q', w: '法术 E', e: '法术 F', r: '奥义' };
-  G.KEY_NAME = { lmb: '左键', rmb: '右键', q: 'Q', w: 'E', e: 'F', r: 'R' };
-  /** 技能名 + 快捷键，如「雷环（Q）」。 */
-  G.skillLabel = function (charId, slot) { return G.skillOf(charId, slot).name + '（' + G.KEY_NAME[slot] + '）'; };
+  // 内部槽位 id 仍是 q / w / e（大量修正键按它命名）；显示名用「法术一 / 二 / 三」，实际按键以存档里该角色的键位为准
+  G.SLOT_NAME = { lmb: '轻击', rmb: '重击', q: '法术一', w: '法术二', e: '法术三', r: '奥义' };
+  G.KEY_SLOTS = ['q', 'w', 'e', 'r'];
+  /** 默认键位：法术一 = Shift、法术二 = 空格、法术三 = F、奥义 = R。每个角色可以在角色详情里改（存在存档的 keys[charId] 里）。 */
+  G.DEFAULT_KEYS = { q: 'ShiftLeft', w: 'Space', e: 'KeyF', r: 'KeyR' };
+  G.KEY_NAME = { lmb: '左键', rmb: '右键', q: 'Shift', w: '空格', e: 'F', r: 'R' };      // 界面上没拿到存档时的兜底显示
+  const KEY_LABEL = { ShiftLeft: 'Shift', ShiftRight: '右 Shift', Space: '空格', ControlLeft: 'Ctrl', ControlRight: '右 Ctrl', AltLeft: 'Alt', AltRight: '右 Alt', Tab: 'Tab', Enter: '回车', Backquote: '`' };
+  /** 键盘事件 code → 界面上显示的名字。 */
+  G.keyLabel = function (code) {
+    if (!code) return '—';
+    if (KEY_LABEL[code]) return KEY_LABEL[code];
+    if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+    if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+    if (/^Numpad/.test(code)) return '小键盘 ' + code.slice(6);
+    return code;
+  };
+  /** 某个角色当前的键位（存档里没有就用默认）。 */
+  G.keysFor = function (save, charId) {
+    const k = (save && save.keys && save.keys[charId]) || {}, out = {};
+    for (const s of G.KEY_SLOTS) out[s] = k[s] || G.DEFAULT_KEYS[s];
+    return out;
+  };
+  /** 某个槽位此刻显示的按键名。 */
+  G.keyOf = function (save, charId, slot) { return slot === 'lmb' ? '左键' : slot === 'rmb' ? '右键' : G.keyLabel(G.keysFor(save, charId)[slot]); };
+  /** 技能名 + 快捷键，如「雷环（Shift）」。传了 save 就用该角色的自定义键位。 */
+  G.skillLabel = function (charId, slot, save) { return G.skillOf(charId, slot).name + '（' + (save ? G.keyOf(save, charId, slot) : G.KEY_NAME[slot]) + '）'; };
   /** 把一段描述里出现的技能名都补上快捷键（长的名字先替换，避免「冰锥雨」被「冰锥」抢先）。 */
-  G.withKeys = function (charId, text) {
+  G.withKeys = function (charId, text, save) {
     if (!text) return text;
-    const names = ['lmb', 'rmb', 'q', 'w', 'e', 'r'].map(k => [G.skillOf(charId, k).name, G.skillLabel(charId, k)]).sort((a, b) => b[0].length - a[0].length);
+    const names = ['lmb', 'rmb', 'q', 'w', 'e', 'r'].map(k => [G.skillOf(charId, k).name, G.skillLabel(charId, k, save)]).sort((a, b) => b[0].length - a[0].length);
     for (const [n, l] of names) if (n && text.indexOf(n) >= 0) text = text.split(n).join(l);
     return text;
   };
@@ -365,29 +428,56 @@
   G.skillInfo = function (charId, slot, lv) {
     const C = CHARS[charId], K = G.skillOf(charId, slot), rows = [], eff = [], P = x => Math.round(x * 100) + '%';
     const dotName = EL[C.el].dot ? G.DOT[EL[C.el].dot].name : '';
+    const melee = slot === 'lmb' && K.kind === 'melee';
     if (slot === 'lmb') {
-      rows.push(['伤害', P(K.mult) + ' 攻击力'], ['攻击间隔', K.every + ' 秒'], ['削韧', String(K.tough)], ['回能', '每次命中 +' + CFG.ENERGY.basic]);
-      eff.push('按住连射，松开停止；单体');
+      rows.push(['伤害', P(K.mult) + ' 攻击力'], ['攻击间隔', K.every + ' 秒'], ['削韧', String(K.tough)], ['回能', '每次命中 +' + Math.round(CFG.ENERGY.basic * (K.energy || 1) * 10) / 10]);
+      if (melee) {
+        rows.push(['范围', '身前 ' + K.range + ' 米扇形']);
+        eff.push('按住连击，松开停止；近战挥击，不发射子弹，一击能打到扇形里的所有敌人');
+        if (K.nth) { const p = []; if (K.nthRange) p.push('范围 ' + K.nthRange + ' 米'); if (K.nthMult) p.push('伤害 ×' + K.nthMult); if (K.nthCrit) p.push('必定暴击'); if (K.nthDot) p.push('必定附加' + dotName); if (K.nthKnock) p.push('并击退'); eff.push('每第 ' + K.nth + ' 击是强化一击：' + p.join('、')); }
+        if (K.back) eff.push('从目标背后命中必定暴击');
+      } else eff.push('按住连射，松开停止；单体');
       if (K.dot) eff.push('命中时 ' + P(K.dot) + ' 基础概率附加' + dotName);
       if (K.slow) eff.push('命中使目标减速 ' + P(K.slow) + '，持续 1.5 秒');
+      if (K.heal) eff.push('每次命中为自己和生命最低的队友各回复 ' + P(K.heal) + ' 生命上限');
     } else if (slot === 'rmb') {
       rows.push(['伤害', P(K.mult[0]) + ' – ' + P(K.mult[1]) + ' 攻击力（随蓄力）'], ['蓄力时间', CFG.SKILL_CHARGE + ' 秒'], ['削韧', K.tough[0] + ' – ' + K.tough[1]], ['消耗', '1 技力'], ['回能', '+' + (K.energy || CFG.ENERGY.skill)]);
-      eff.push('按住蓄力、松手释放；穿透路径上的所有敌人，蓄得越久越宽、越痛，蓄满有额外效果');
-      if (K.dot) eff.push('命中时 ' + P(K.dot) + ' 基础概率附加' + dotName);
+      if (K.kind === 'slam') {
+        rows.push(['范围', '半径 ' + K.r0 + ' – ' + K.r1 + ' 米（随蓄力）'], ['落点', '最远 ' + K.reach + ' 米']);
+        eff.push(K.tip);
+      } else if (K.kind === 'blink') {
+        rows.push(['位移', '最远 ' + K.reach + ' 米，落到目标背后']);
+        eff.push(K.tip);
+      } else if (K.kind === 'link') {
+        rows.push(['传导', K.jumps + ' 次，每次 ×' + K.falloff]);
+        eff.push(K.tip);
+      } else {
+        eff.push('按住蓄力、松手释放；穿透路径上的所有敌人，蓄得越久越宽、越痛，蓄满有额外效果');
+        if (K.dot) eff.push('命中时 ' + P(K.dot) + ' 基础概率附加' + dotName);
+      }
     } else if (slot === 'r') {
-      rows.push(['伤害', P(K.mult) + ' 攻击力'], ['范围', '半径 ' + K.radius + ' 米'], ['削韧', String(K.tough)], ['能量上限', String(C.energyMax)], ['落下延迟', K.delay + ' 秒']);
-      eff.push(K.tip, '命中、击杀、破韧都会回能量，攒满后按 R 释放');
+      if (K.mult > 0) rows.push(['伤害', P(K.mult) + ' 攻击力']);
+      if (K.radius) rows.push(['范围', '半径 ' + K.radius + ' 米']);
+      if (K.tough > 0) rows.push(['削韧', String(K.tough)]);
+      rows.push(['能量上限', String(C.energyMax)]);
+      if (K.delay) rows.push(['落下延迟', K.delay + ' 秒']);
+      eff.push(K.tip, '命中、击杀、破韧都会回能量，攒满后释放');
     } else {
-      rows.push(['伤害', P(K.mult) + ' 攻击力' + (K.hits ? ' × ' + K.hits + ' 段' : '')], ['冷却', K.cd + ' 秒（实际 = 基础 × 100 / 速度）'], ['削韧', String(K.tough)], ['回能', '+' + CFG.ENERGY.cast]);
+      if (K.mult > 0) rows.push(['伤害', P(K.mult) + ' 攻击力' + (K.hits ? ' × ' + K.hits + ' 段' : '')]);
+      rows.push(['冷却', K.cd + ' 秒（实际 = 基础 × 100 / 速度）'], ['回能', '+' + CFG.ENERGY.cast]);
+      if (K.tough > 0) rows.push(['削韧', String(K.tough)]);
       if (K.range) rows.push(['范围', '身前 ' + K.range + ' 米']);
       if (K.radius) rows.push(['范围', '半径 ' + K.radius + ' 米']);
+      if (K.area) rows.push(['范围', '半径 ' + K.area + ' 米']);
       if (K.jumps) rows.push(['弹射', K.jumps + ' 次，每次 ×' + K.falloff]);
       if (K.count) rows.push(['数量', K.count + ' 发']);
+      if (K.hits && K.fx !== 'sweep') rows.push(['段数', K.hits + ' 段']);
       if (K.knock) rows.push(['击退', K.knock + ' 米']);
+      if (K.dur) rows.push(['持续', K.dur + ' 秒']);
       eff.push(K.tip);
     }
     if (slot !== 'r') eff.push('技能等级：每升 1 级，伤害 +' + Math.round(G.SKILL_LV_DMG * 100) + '%（可被遗物提高）、削韧 +' + Math.round(G.SKILL_LV_TOUGH * 100) + '%');
-    return { name: K.name, type: G.SLOT_NAME[slot], el: C.el, lv, rows, eff, fx: slot === 'lmb' ? 'bolt' : slot === 'rmb' ? 'beam' : K.fx };
+    return { name: K.name, type: G.SLOT_NAME[slot], el: C.el, lv, rows, eff, fx: slot === 'lmb' ? (melee ? 'melee' : 'bolt') : slot === 'rmb' ? (K.kind || 'beam') : K.fx };
   };
   /** 技能等级带来的通用加成：1 级以上每级 +6% 伤害、+5% 削韧（局内道具可以再提高这个加成）。 */
   G.SKILL_LV_DMG = 0.06; G.SKILL_LV_TOUGH = 0.05;
@@ -478,12 +568,15 @@
   Object.assign(TYPES, {
     brute: { id: 'brute', name: '石像巨像', tier: 'elite', role: '精英', rank: 7, hp: 5.5, atk: 0.5, mv: 1.6, spd: 85, tough: 120, r: 1.15, h: 3.0, y: 0, reach: 1, atkEvery: 2.0, amp: 0.25, wob: 0.5, knock: 0.7, fly: false, el: 'phys', color: 0x5a5560, color2: 0x35313a, eye: 0xff8a2a, score: 120, vw: 1.75, dash: { every: 7, speed: 13, dur: 0.5 },
       mech: ['精英。血量约为普通怪的 5.5 倍，韧性 120；大部分击退无效。每 7 秒朝你扑击一次。'] },
-    lord: { id: 'lord', name: '血族领主', tier: 'boss', role: '首领', rank: 8, hp: 20, atk: 0.55, mv: 1.1, spd: 100, tough: 300, r: 1.7, h: 4.4, y: 0, reach: 5, atkEvery: 2.2, amp: 0.5, wob: 0.4, knock: 1, fly: false, el: 'imag', color: 0x241428, color2: 0x5a0f1c, eye: 0xff2233, score: 1000, skill: 'summon', add: 'gh_baby', vw: 1.9, dash: { every: 6, speed: 14, dur: 0.6 },
-      mech: ['第一幕首领。半血后狂怒（攻击 +25%、速度 +20%），每 6 秒朝你扑击一次，每 12 秒召唤 2 只食尸鬼幼体。'] },
-    golem: { id: 'golem', name: '熔核巨像', tier: 'boss', role: '首领', rank: 9, hp: 34, atk: 0.62, mv: 1.0, spd: 90, tough: 360, r: 1.9, h: 4.8, y: 0, reach: 5, atkEvery: 2.4, amp: 0.3, wob: 0.3, knock: 1, fly: false, el: 'fire', color: 0x3a2420, color2: 0x7a2a12, eye: 0xffa040, score: 1500, skill: 'curse', add: 'bt_baby', vw: 2.1, dash: { every: 7, speed: 12, dur: 0.7 },
-      mech: ['第二幕首领。半血后狂怒；每 7 秒朝你扑击一次；每 10 秒施放「熔火诅咒」，使你受到的伤害提高 15%（可用效果抵抗抵挡）；每 12 秒召唤 2 只蝙蝠幼崽。'] },
-    weaver: { id: 'weaver', name: '以太织命者', tier: 'boss', role: '首领', rank: 10, hp: 40, atk: 0.75, mv: 1.2, spd: 110, tough: 420, r: 1.7, h: 4.6, y: 0.4, reach: 5, atkEvery: 2.0, amp: 0.8, wob: 0.4, knock: 1, fly: false, el: 'quant', color: 0x1a1c3a, color2: 0x3a2a6a, eye: 0x8f9cff, score: 2500, skill: 'summon', add: 'wr_echo', vw: 1.9, dash: { every: 5.5, speed: 15, dur: 0.55 },
-      mech: ['第三幕首领。半血后狂怒；每 5.5 秒朝你扑击一次，每 12 秒召唤 2 只幽灵残响。'] },
+    lord: { id: 'lord', name: '血族领主', tier: 'boss', role: '首领', rank: 8, hp: 20, atk: 0.55, mv: 1.1, spd: 100, tough: 300, r: 1.7, h: 4.4, y: 0, reach: 5, atkEvery: 2.2, amp: 0.5, wob: 0.4, knock: 1, fly: false, el: 'imag', color: 0x241428, color2: 0x5a0f1c, eye: 0xff2233, score: 1000, add: 'gh_baby', vw: 1.9,
+      mods: ['charge', 'mark', 'summon'], phases: [0.5],
+      mech: ['第一幕首领，机制最简单：裂空冲锋（横向躲开）、点名（别站着不动）、召唤食尸鬼幼体。', '半血进入第二阶段：立刻放一次内外圈并召唤一批小怪，之后所有模组转得更快。'] },
+    golem: { id: 'golem', name: '熔核巨像', tier: 'boss', role: '首领', rank: 9, hp: 34, atk: 0.62, mv: 1.0, spd: 90, tough: 360, r: 1.9, h: 4.8, y: 0, reach: 5, atkEvery: 2.4, amp: 0.3, wob: 0.3, knock: 1, fly: false, el: 'fire', color: 0x3a2420, color2: 0x7a2a12, eye: 0xffa040, score: 1500, add: 'bt_baby', vw: 2.1,
+      mods: ['inout', 'soak', 'charge', 'cast', 'curse'], phases: [0.66, 0.33],
+      mech: ['第二幕首领：内外圈（看圈站位）、分摊（队友站进去）、裂空冲锋、读条（留技能破韧打断）、熔火诅咒（效果抵抗可挡）。', '血量到 66% / 33% 各转一次阶段：立刻放一次内外圈并召唤小怪，之后模组转得更快。'] },
+    weaver: { id: 'weaver', name: '以太织命者', tier: 'boss', role: '首领', rank: 10, hp: 40, atk: 0.75, mv: 1.2, spd: 110, tough: 420, r: 1.7, h: 4.6, y: 0.4, reach: 5, atkEvery: 2.0, amp: 0.8, wob: 0.4, knock: 1, fly: false, el: 'quant', color: 0x1a1c3a, color2: 0x3a2a6a, eye: 0x8f9cff, score: 2500, add: 'wr_echo', vw: 1.9,
+      mods: ['mark', 'tether', 'spread', 'soak', 'inout', 'cast'], phases: [0.66, 0.33],
+      mech: ['第三幕首领，机制最全：点名、连线（拉开到 10 米以外断线）、分散（别让圈叠在一起）、分摊、内外圈、读条打断。', '血量到 66% / 33% 各转一次阶段：立刻放一次内外圈并召唤小怪，之后模组转得更快。'] },
   });
   // 投放：from = 从全局第几间房开始出现（0 = 第一幕第 1 间；一幕 15 间）。
   // 规则：种族门槛（蝙蝠这种高难种族靠后）× 强度门槛（越强越晚）。第一幕前两间只有骷髅兵。
@@ -492,6 +585,22 @@
   // 基础型（id 就是种族名）只看种族门槛；变体还要过强度门槛。所以第一幕前两间只有骷髅兵。
   for (const id of Object.keys(TYPES)) if (TYPES[id].tier === 'normal') G.MONSTER_FROM[id] = Math.max(RACE[TYPES[id].race].from, id === TYPES[id].race ? 0 : RANK_FROM[TYPES[id].rank]);
   G.MONSTER_TIER = { brute: '精英', lord: '首领', golem: '首领', weaver: '首领' };
+
+  // ---------------------------------------------------------------- 首领技能模组
+  // 每个模组都是「预警 → 结算」：先在战场上画出形状并留出反应时间，到点才结算；首领倒下则全部作废。
+  // every 冷却秒；wind 预警秒；pct 伤害（按受击者生命上限的百分比，不吃防御——首领等级比角色高得多，按攻击力算会一击必杀）；r / w / len 是形状。
+  // minHeroes：至少几名队员才有意义；人数不够时逻辑层会换成单人版本（见 logic.js 的 startBossMod）。
+  G.BOSS_MODS = {
+    charge: { name: '裂空冲锋', every: 9, wind: 1.3, len: 17, w: 2.4, pct: 0.3, tip: '朝一名队员蓄力后直线冲锋：横向躲开。' },
+    mark: { name: '点名', every: 10, wind: 2.8, lock: 1.3, r: 3.8, pct: 0.35, tip: '点名一名队员，红圈跟着他走，锁定后爆裂：别站着不动，也别把圈带到队友脚下。' },
+    tether: { name: '连线', every: 14, wind: 5, breakAt: 10, pct: 0.55, tip: '和一名队员拉一条线：5 秒内拉开到 10 米以外才算断线，否则重伤。' },
+    soak: { name: '分摊', every: 13, wind: 3.0, r: 5, pct: 0.7, soloMul: 0.5, soloR: 3.8, minHeroes: 2, tip: '点名一名队员，光柱落下时圈内的人平摊伤害：队友站进去分摊。' },
+    spread: { name: '分散', every: 15, wind: 2.6, r: 3, pct: 0.25, overlap: 1.6, minHeroes: 2, tip: '每名队员脚下各一个圈：散开，圈叠在一起的人要挨两份。' },
+    inout: { name: '内外圈', every: 12, wind: 2.8, rIn: 6, rOut: 15, pct: 0.4, tip: '以首领为圆心放内圈或外环：看圈站位，站错位置吃重伤。' },
+    cast: { name: '读条', every: 24, wind: 6, pct: 0.6, ease: 0.3, tip: '读条 6 秒的毁灭技能：读条结束前把它打到破韧才能打断，否则全场重伤。' },
+    summon: { name: '召唤', every: 16, n: 2, tip: '召唤一批小怪。' },
+    curse: { name: '诅咒', every: 12, vuln: 0.15, dur: 6, tip: '使一名队员受到的伤害提高（可用效果抵抗抵挡）。' }
+  };
   /** 强度 1–10 的文字标签。 */
   G.rankLabel = function (rank) { return rank <= 2 ? '弱' : rank <= 4 ? '普通' : rank <= 6 ? '强' : rank <= 8 ? '头领级' : '君王级'; };
   /** 图鉴条目：属性表 + 机制说明 + 出现关卡。 */

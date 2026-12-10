@@ -12,7 +12,9 @@
   const heroViews = [];          // 这场战斗里上场的角色模型，下标和 S.heroes 一致
   const heroes = {}, camPos = new THREE.Vector3(), ind = {}, indCol = new THREE.Color();
   const views = new Map(), pools = {};
-  const geo = {}, rings = [], shells = [], meteors = [];
+  const geo = {}, rings = [], shells = [], meteors = [], trails = [];
+  const wardState = {};        // charId → { t, hex }：护盾罩还剩多久
+  const arcCache = new Map();  // 近战挥击的弧光几何，按角度量化后缓存
   const tracers = [];             // 弹道：交给屏幕叠加层画（按屏幕像素定粗细，远近看起来一样粗）
   V.tracers = tracers;
   const MAT = {};                 // 共享材质
@@ -148,8 +150,15 @@
     const shadow = new THREE.Mesh(geo.disc, MAT.shadow); shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.03; shadow.scale.setScalar(0.75);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.74, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, depthWrite: false, fog: false, side: THREE.DoubleSide }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05;
-    g.add(shadow, ring);
-    g.userData = { charId, body, head, armL, armR, st, crystal: cr, crystalMat: cm, staffLight: sl, kick: 0 };
+    // 状态挂件：熔火护体的光环、余烬旋风的贴身弧、护盾罩（平时都藏着）
+    const aura = new THREE.Mesh(geo.ring, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+    aura.rotation.x = -Math.PI / 2; aura.position.y = 0.07; aura.scale.setScalar(0.95); aura.visible = false;
+    const spin = new THREE.Mesh(geo.arc, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+    spin.rotation.x = -Math.PI / 2; spin.position.y = 0.9; spin.scale.setScalar(0.36); spin.visible = false;
+    const ward = new THREE.Mesh(geo.sphere, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    ward.position.y = 0.95; ward.scale.set(0.85, 1.15, 0.85); ward.visible = false;
+    g.add(shadow, ring, aura, spin, ward);
+    g.userData = { charId, body, head, armL, armR, st, crystal: cr, crystalMat: cm, staffLight: sl, kick: 0, aura, spin, ward, wardT: 0 };
     g.visible = false; scene.add(g);
     return g;
   }
@@ -170,6 +179,21 @@
       ud.crystal.scale.set(cs, cs * 1.6, cs);
       ud.crystalMat.color.setRGB(0.62 + h.charge * 0.38, 0.91 - h.charge * 0.3, 1 - h.charge * 0.65);
       if (ud.staffLight) { ud.staffLight.intensity = 7 + h.charge * 34; ud.staffLight.color.copy(ud.crystalMat.color); }
+      // 增益状态：熔火护体（护体光环 + 余烬）、余烬旋风（贴身旋转）、疾风步（残影）、护盾（罩子）
+      const w = wardState[h.charId];
+      ud.wardT = w ? w.t : 0;
+      if (w) { w.t -= dt; ud.ward.material.color.setHex(w.hex); if (w.t <= 0) delete wardState[h.charId]; }
+      const qT = h.qT > 0, spinT = h.spinT > 0, dashT = h.dashT > 0;
+      ud.aura.visible = qT;
+      if (qT) {
+        ud.aura.rotation.z = time * 1.7; ud.aura.material.opacity = 0.3 + 0.18 * Math.sin(time * 6);
+        if (Math.random() < 0.4) emit(g.position.x + (Math.random() - 0.5) * 0.6, 0.15, g.position.z + (Math.random() - 0.5) * 0.6, 0, 1.8, 0, 0.8, 1, 0.55, 0.18);
+      }
+      ud.spin.visible = spinT;
+      if (spinT) { ud.spin.rotation.z = time * 11; ud.spin.material.opacity = 0.5; }
+      ud.ward.visible = (ud.wardT > 0) || h.wardT > 0 || h.shield > 0;
+      if (ud.ward.visible) ud.ward.material.opacity = 0.16 + 0.08 * Math.sin(time * 4);
+      if (dashT && Math.random() < 0.5) emit(g.position.x, 0.6, g.position.z, (Math.random() - 0.5) * 2, 0.4, (Math.random() - 0.5) * 2, 0.35, 0.5, 0.9, 0.6);
     }
     heroViews.length = S.heroes.length;
   }
@@ -443,15 +467,20 @@
     shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.03; shadow.scale.setScalar(T.r * 1.6);
     const mark = new THREE.Mesh(markGeo, new THREE.MeshBasicMaterial({ color: 0x9ff3ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
     mark.rotation.x = -Math.PI / 2; mark.position.y = 0.06; mark.visible = false;
-    outer.add(body, shadow, mark);
+    // 风痕标记：脚下转动的环 + 头顶的小标记（跟着 e.markT 走）
+    const mmark = new THREE.Mesh(markGeo, new THREE.MeshBasicMaterial({ color: 0x7fe6a8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+    mmark.rotation.x = -Math.PI / 2; mmark.position.y = 0.05; mmark.visible = false;
+    const mtag = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), new THREE.MeshBasicMaterial({ color: 0x9ff0b8, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    mtag.visible = false;
+    outer.add(body, shadow, mark, mmark, mtag);
     const hl = [];                       // 高亮时要换材质的网格（本体、深色部件、皮肤）
     body.traverse(o => { if (o.isMesh && (o.material === mats.body || o.material === mats.dark || o.material === mats.skin)) { o.userData.m0 = o.material; hl.push(o); } });
-    outer.userData = { type, mats, parts, body, shadow, mark, hl, hlOn: false, bs: (T.sc || 1) * (type === 'golem' ? 1.45 : type === 'weaver' ? 1.05 : 1) };
+    outer.userData = { type, mats, parts, body, shadow, mark, mmark, mtag, hl, hlOn: false, markPulse: 0, bs: (T.sc || 1) * (type === 'golem' ? 1.45 : type === 'weaver' ? 1.05 : 1) };
     const tc = new THREE.Color(T.color); outer.userData.glow = [tc.r * 0.2, tc.g * 0.2, tc.b * 0.2];
     return outer;
   }
 
-  function syncEnemies(S, time) {
+  function syncEnemies(S, time, dt) {
     const seen = new Set();
     for (const e of S.enemies) {
       seen.add(e.id);
@@ -462,9 +491,13 @@
       }
       const ud = v.userData;
       v.position.set(e.x, 0, -e.d);
-      let tx = S.p.x, td = S.p.d, bd = 1e9;                               // 始终面朝离它最近的人
-      for (const h of S.heroes) { if (!h.alive) continue; const d2 = (h.x - e.x) ** 2 + (h.d - e.d) ** 2; if (d2 < bd) { bd = d2; tx = h.x; td = h.d; } }
-      v.rotation.y = Math.atan2(tx - e.x, -(td - e.d));
+      // 朝向：逻辑层给的 e.fx / e.fd 是它当前目标的单位向量；没有就退回「面朝最近的人」
+      if (typeof e.fx === 'number' && typeof e.fd === 'number' && (e.fx !== 0 || e.fd !== 0)) v.rotation.y = Math.atan2(e.fx, -e.fd);
+      else {
+        let tx = S.p.x, td = S.p.d, bd = 1e9;
+        for (const h of S.heroes) { if (!h.alive) continue; const d2 = (h.x - e.x) ** 2 + (h.d - e.d) ** 2; if (d2 < bd) { bd = d2; tx = h.x; td = h.d; } }
+        v.rotation.y = Math.atan2(tx - e.x, -(td - e.d));
+      }
       ud.body.position.set(0, e.y, e.wind > 0 ? -0.22 : 0);
       ud.body.scale.setScalar(ud.bs * U.smooth(e.age / 0.4));
       ud.shadow.scale.setScalar(TYPES[e.type].r * 1.6 * (1 - Math.min(0.6, e.y / 6)));
@@ -481,6 +514,16 @@
       if (on !== ud.hlOn) { ud.hlOn = on; for (const o of ud.hl) o.material = on ? (o.userData.m0 === ud.mats.dark ? HL_DARK : HL_BODY) : o.userData.m0; }
       ud.mark.visible = hl > 0;
       if (hl) { ud.mark.material.opacity = 0.4 + 0.5 * hl; ud.mark.scale.setScalar(TYPES[e.type].r * (1.7 + 0.35 * hl)); ud.mark.rotation.z = time * 2.2; }
+      // 风痕标记：逻辑层给的 e.markT 是剩余秒数，markfx 事件会补一段脉冲
+      if (ud.markPulse > 0) ud.markPulse -= dt;
+      const mk = e.markT > 0 || ud.markPulse > 0;
+      ud.mmark.visible = mk; ud.mtag.visible = mk;
+      if (mk) {
+        ud.mmark.material.opacity = 0.45 + 0.25 * Math.sin(time * 7);
+        ud.mmark.rotation.z = -time * 1.6; ud.mmark.scale.setScalar(TYPES[e.type].r * 2.1);
+        ud.mtag.position.y = e.y + e.h + 0.45;
+        ud.mtag.rotation.y = time * 2.4; ud.mtag.rotation.x = 0.4;
+      }
       ud.body.scale.setScalar(ud.bs * U.smooth(e.age / 0.4) * (hl ? 1.07 : 1));
       (ANIM[e.type === 'golem' ? 'brute' : (TYPES[e.type].race || e.type)] || ANIM.boss)(ud.parts, e, time);
     }
@@ -502,31 +545,55 @@
     hideAim(); hideHeroes();
   };
 
+  /** 一间只用来拍照的小摄影棚：一盏环境光 + 一盏主光。 */
+  function studio() {
+    const sc = new THREE.Scene();
+    sc.add(new THREE.AmbientLight(0xffffff, 2.4));
+    const dl = new THREE.DirectionalLight(0xfff0dd, 3); dl.position.set(2, 4, 5); sc.add(dl);
+    return sc;
+  }
+  /** 把一个临时场景渲染到离屏画布，返回透明底的 data URL。图鉴头像和角色形象共用。 */
+  function snap(sc, cam, size) {
+    const rt = new THREE.WebGLRenderTarget(size, size);
+    rt.texture.colorSpace = THREE.SRGBColorSpace;
+    const prev = renderer.getRenderTarget(), prevCol = new THREE.Color(); renderer.getClearColor(prevCol); const prevA = renderer.getClearAlpha();
+    renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(sc, cam);
+    const buf = new Uint8Array(size * size * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, size, size, buf);
+    renderer.setRenderTarget(prev); renderer.setClearColor(prevCol, prevA); rt.dispose();
+    const cv = document.createElement('canvas'); cv.width = cv.height = size;
+    const cx = cv.getContext('2d'), img = cx.createImageData(size, size);
+    for (let y = 0; y < size; y++) img.data.set(buf.subarray((size - 1 - y) * size * 4, (size - y) * size * 4), y * size * 4);      // 渲染目标是上下颠倒的，翻回来
+    cx.putImageData(img, 0, 0);
+    return cv.toDataURL();
+  }
+
   /** 图鉴用的怪物头像：单独把这只怪渲染到一张小的离屏画布，返回 data URL（带缓存）。 */
   const portraits = {};
   V.portrait = function (type) {
     if (portraits[type] !== undefined) return portraits[type];
     try {
-      const T = TYPES[type], size = 192, rt = new THREE.WebGLRenderTarget(size, size);
-      rt.texture.colorSpace = THREE.SRGBColorSpace;
-      const sc = new THREE.Scene();
-      sc.add(new THREE.AmbientLight(0xffffff, 2.4));
-      const dl = new THREE.DirectionalLight(0xfff0dd, 3); dl.position.set(2, 4, 5); sc.add(dl);
-      const v = makeView(type), ud = v.userData;
+      const T = TYPES[type], sc = studio(), v = makeView(type), ud = v.userData;
       ud.body.scale.setScalar(ud.bs); ud.body.position.y = T.y; v.rotation.y = 0.5; sc.add(v);
       const h = T.h * ud.bs, cy = T.y + h * 0.5, cam = new THREE.PerspectiveCamera(30, 1, 0.1, 200);
       cam.position.set(0, cy + h * 0.08, Math.max(h, T.vw * 2.3) * 2.25 + 1.5); cam.lookAt(0, cy, 0);
-      const prev = renderer.getRenderTarget(), prevCol = new THREE.Color(); renderer.getClearColor(prevCol); const prevA = renderer.getClearAlpha();
-      renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(sc, cam);
-      const buf = new Uint8Array(size * size * 4);
-      renderer.readRenderTargetPixels(rt, 0, 0, size, size, buf);
-      renderer.setRenderTarget(prev); renderer.setClearColor(prevCol, prevA); rt.dispose();
-      const cv = document.createElement('canvas'); cv.width = cv.height = size;
-      const cx = cv.getContext('2d'), img = cx.createImageData(size, size);
-      for (let y = 0; y < size; y++) img.data.set(buf.subarray((size - 1 - y) * size * 4, (size - y) * size * 4), y * size * 4);
-      cx.putImageData(img, 0, 0);
-      return (portraits[type] = cv.toDataURL());
+      return (portraits[type] = snap(sc, cam, 192));
     } catch (err) { return (portraits[type] = ''); }
+  };
+
+  /** 角色形象：三选一弹窗右上角用。单独把角色模型渲染到离屏画布，返回 data URL（带缓存）。 */
+  const heroPortraits = {};
+  V.heroPortrait = function (charId) {
+    if (heroPortraits[charId] !== undefined) return heroPortraits[charId];
+    try {
+      const sc = studio(), g = buildHero(charId, false);          // 不带点光源：临时场景里多一盏灯只会让形象过曝
+      scene.remove(g); g.visible = true; g.rotation.y = 0.45; sc.add(g);
+      const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 200);
+      cam.position.set(0, 1.2, 4.7); cam.lookAt(0, 1.05, 0);
+      const url = snap(sc, cam, 192);
+      sc.remove(g);
+      return (heroPortraits[charId] = url);
+    } catch (err) { return (heroPortraits[charId] = ''); }
   };
 
   // ---------------------------------------------------------------- 弹道与粒子
@@ -599,6 +666,64 @@
     return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
   }
 
+  /** 近战挥击的弧光：外半径 1、内半径 0.45，角度按 half 量化后缓存（同一个角度只建一次几何）。 */
+  function swingArc(half) {
+    const key = Math.max(0.2, Math.min(1.6, Math.round((half || 0.8) * 10) / 10));
+    let g = arcCache.get(key);
+    if (!g) { g = new THREE.RingGeometry(0.45, 1, 36, 1, -key, key * 2); arcCache.set(key, g); }
+    return g;
+  }
+  /** 两点之间拉一条地面光带（瞬移 / 冲刺的拖尾），沿途撒一点粒子。 */
+  function ribbon(x0, d0, x1, d1, hex, c, life) {
+    const z0 = -d0, z1 = -d1, dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz);
+    if (len < 0.2) return;
+    const m = fxMesh(geo.plane, hex);
+    m.rotation.set(-Math.PI / 2, 0, Math.atan2(-dz, dx));
+    m.position.set((x0 + x1) / 2, 0.06, (z0 + z1) / 2);
+    m.scale.set(len, 0.45, 1);
+    const o = addFx(trails, m, life); o.len = len; o.w = 0.45;
+    const n = Math.min(18, Math.round(len * 3));
+    for (let i = 0; i < n; i++) { const t = i / n; emit(x0 + dx * t, 0.4 + Math.random() * 0.6, z0 + dz * t, 0, 0.5, 0, 0.4, c[0], c[1], c[2]); }
+  }
+
+  // ---------------------------------------------------------------- 首领模组的预警
+  // 圈 / 环用现成的圆环和圆盘，冲锋线和连线用一条地面光带。数量很少（同时最多 6 个），按序号复用。
+  const hazPool = [];
+  const HAZ = { danger: 0xff4a3a, share: 0xffc94a, cast: 0xb46bff };
+  function hazMesh(i, key, g) {
+    const grp = hazPool[i] || (hazPool[i] = {});
+    if (!grp[key]) { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false, fog: false, side: THREE.DoubleSide })); m.rotation.x = -Math.PI / 2; m.visible = false; scene.add(m); grp[key] = m; }
+    return grp[key];
+  }
+  function syncHazards(S, time) {
+    const H = (S && S.hazards) || [], pulse = 0.7 + 0.3 * Math.sin(time * 9);
+    for (let i = 0; i < Math.max(H.length, hazPool.length); i++) {
+      const grp = hazPool[i];
+      if (grp) for (const k in grp) grp[k].visible = false;
+      if (i >= H.length) continue;
+      const z = H[i], col = z.kind === 'soak' ? HAZ.share : z.kind === 'cast' ? HAZ.cast : HAZ.danger;
+      const grow = 1 - Math.min(1, Math.max(0, z.t - S.t) / 3);                 // 越接近结算越亮
+      const flat = (m, x, d, r, y, op) => { m.visible = true; m.material.color.setHex(col); m.material.opacity = op; m.position.set(x, y, -d); m.scale.set(r, r, 1); };
+      const band = (m, x0, d0, x1, d1, w, y, op) => { m.visible = true; m.material.color.setHex(col); m.material.opacity = op; m.rotation.set(-Math.PI / 2, 0, Math.atan2(d1 - d0, x1 - x0)); m.position.set((x0 + x1) / 2, y, -(d0 + d1) / 2); m.scale.set(Math.hypot(x1 - x0, d1 - d0), w, 1); };
+      if (z.kind === 'mark' || z.kind === 'spread' || z.kind === 'soak') {
+        flat(hazMesh(i, 'ring', geo.ring), z.x, z.d, z.r, 0.1, pulse);
+        flat(hazMesh(i, 'disc', geo.disc), z.x, z.d, z.r, 0.09, 0.12 + 0.2 * grow);
+      } else if (z.kind === 'inout') {
+        flat(hazMesh(i, 'ring', geo.ring), z.x, z.d, z.rIn, 0.1, pulse);
+        if (z.inner) flat(hazMesh(i, 'disc', geo.disc), z.x, z.d, z.rIn, 0.09, 0.12 + 0.2 * grow);      // 内圈危险：整片红
+        else { flat(hazMesh(i, 'ring2', geo.ring), z.x, z.d, z.rOut, 0.1, pulse); flat(hazMesh(i, 'disc', geo.disc), z.x, z.d, z.rOut, 0.09, 0.1 + 0.16 * grow); }      // 外环危险：两条环之间红
+      } else if (z.kind === 'charge') {
+        band(hazMesh(i, 'line', geo.plane), z.x, z.d, z.x + z.dx * z.len, z.d + z.dd * z.len, z.w * 2, 0.1, 0.18 + 0.25 * grow);
+      } else if (z.kind === 'tether') {
+        const h = S.heroes[z.hero], e = z.e;
+        if (h && e) band(hazMesh(i, 'line', geo.plane), e.x, e.d, h.x, h.d, 0.3, 0.5, 0.35 + 0.3 * pulse);
+      } else if (z.kind === 'cast') {
+        const e = z.e;
+        if (e) { flat(hazMesh(i, 'ring', geo.ring), e.x, e.d, 2 + 2.5 * grow, 0.12, pulse); flat(hazMesh(i, 'ring2', geo.ring), e.x, e.d, 5.5, 0.11, 0.5); }      // 读条：脚下一圈越收越紧
+      }
+    }
+  }
+
   /** 消费一个逻辑事件。 */
   V.handle = function (f, S) {
     switch (f.type) {
@@ -640,6 +765,8 @@
       }
       case 'skill': {
         const hex = elHex(f.el), c = elRGB(f.el), th = Math.atan2(-f.dx, f.dd);
+        const face = Math.atan2(f.dd || 0, f.dx || 0);                        // 朝向：d 越大越靠屏幕上方
+        const tx = f.tx != null ? f.tx : f.x, td = f.td != null ? f.td : f.d;   // 落点
         if (f.fx === 'sweep') {
           // 横扫：以角色为圆心、朝准星方向的弧光
           const m = fxMesh(geo.arc, hex); m.rotation.x = -Math.PI / 2; m.rotation.z = th - 0.8; m.position.set(f.x, 0.9, -f.d); m.scale.setScalar(f.range / 10.5);
@@ -650,6 +777,110 @@
           const o = addFx(rings, m, 0.6); o.from = 1; o.grow = f.r - 1;
           for (let k = 0; k < 160; k++) { const a = Math.random() * 6.283, rr = Math.sqrt(Math.random()) * f.r; emit(f.x + Math.cos(a) * rr, Math.random() * 4, -f.d + Math.sin(a) * rr, 0, -0.5 - Math.random(), 0, 1.0 + Math.random(), c[0], c[1], c[2]); }
           flashLight.position.set(f.x, 3, -f.d); flashLight.color.setHex(hex); flashLight.intensity = 300;
+        } else if (f.fx === 'buff') {
+          // 熔火护体：身上炸开一圈光环
+          const m = fxMesh(geo.ring, hex); m.rotation.x = -Math.PI / 2; m.position.set(f.x, 0.24, -f.d);
+          const o = addFx(rings, m, 0.7); o.from = 0.4; o.grow = 2.8; o.alpha = 0.9;
+          burst(f.x, 0.9, -f.d, 30, 4, 0.9, c[0], c[1], c[2], 3.5);
+        } else if (f.fx === 'spin') {
+          // 余烬旋风：贴身的旋转弧光 + 一圈冲击波
+          const m = fxMesh(geo.arc, hex); m.rotation.x = -Math.PI / 2; m.rotation.z = face; m.position.set(f.x, 0.95, -f.d); m.scale.setScalar(0.36);
+          const o = addFx(rings, m, 0.5); o.base = face; o.spin = 7; o.alpha = 0.85;
+          const ring = fxMesh(geo.ring, hex); ring.rotation.x = -Math.PI / 2; ring.position.set(f.x, 0.2, -f.d);
+          const o2 = addFx(rings, ring, 0.4); o2.from = 0.5; o2.grow = 3.4; o2.alpha = 0.8;
+          burst(f.x, 0.7, -f.d, 18, 5, 0.5, c[0], c[1], c[2], 2);
+        } else if (f.fx === 'pull') {
+          // 熔核牵引：敌人被拉过来（环由外向内收）
+          const r = f.r || 9;
+          const m = fxMesh(geo.ring, hex); m.rotation.x = -Math.PI / 2; m.position.set(f.x, 0.26, -f.d);
+          const o = addFx(rings, m, 0.6); o.from = r; o.grow = -(r - 0.6); o.alpha = 0.9;
+          for (let i = 0; i < 16; i++) {
+            const a = Math.random() * 6.283, rr = r * (0.4 + Math.random() * 0.6);
+            const px = f.x + Math.cos(a) * rr, pd = f.d + Math.sin(a) * rr;
+            emit(px, 0.4, -pd, (f.x - px) * 1.4, 0.6, -(f.d - pd) * 1.4, 0.5, c[0], c[1], c[2]);
+          }
+        } else if (f.fx === 'mark') {
+          // 风痕标记：落点上圈出一个标记
+          const r = f.r || 5;
+          const m = fxMesh(geo.ring, 0x7fe6a8); m.rotation.x = -Math.PI / 2; m.position.set(tx, 0.16, -td);
+          const o = addFx(rings, m, 0.8); o.from = r * 1.5; o.grow = -r * 0.5; o.alpha = 0.9;
+          for (let i = 0; i < 18; i++) {
+            const a = Math.random() * 6.283, rr = r * (0.5 + Math.random() * 0.5);
+            const px = tx + Math.cos(a) * rr, pd = td + Math.sin(a) * rr;
+            emit(px, 0.3, -pd, (tx - px) * 1.2, 0.5, -(td - pd) * 1.2, 0.6, 0.5, 0.9, 0.6);
+          }
+        } else if (f.fx === 'dash') {
+          // 疾风步：冲过去，留一条残影
+          ribbon(f.x, f.d, tx, td, hex, c, 0.35);
+          burst(tx, 0.7, -td, 16, 4.5, 0.4, c[0], c[1], c[2], 2);
+        } else if (f.fx === 'flurry') {
+          // 千刃乱舞：身边连着几道斩击
+          for (let i = 0; i < 3; i++) {
+            const a = face + (i - 1) * 1.3;
+            const m = fxMesh(geo.arc, hex); m.rotation.x = -Math.PI / 2; m.rotation.z = a; m.position.set(f.x, 0.95, -f.d); m.scale.setScalar(0.4);
+            const o = addFx(rings, m, 0.24); o.base = a; o.spin = 3.4; o.alpha = 0.9;
+          }
+          burst(f.x, 1, -f.d, 16, 5, 0.4, c[0], c[1], c[2], 2);
+        } else if (f.fx === 'reap') {
+          // 风暴收割：在目标身上劈一刀
+          const beam = fxMesh(geo.box, hex); beam.position.set(tx, 1.3, -td); beam.scale.set(0.16, 2.6, 0.16);
+          addFx(rings, beam, 0.3).alpha = 1;
+          const m = fxMesh(geo.ring, hex); m.rotation.x = -Math.PI / 2; m.position.set(tx, 0.18, -td);
+          const o = addFx(rings, m, 0.4); o.from = 0.3; o.grow = 2.4; o.alpha = 0.9;
+          burst(tx, 1, -td, 22, 6, 0.5, c[0], c[1], c[2], 3);
+        } else if (f.fx === 'healring') {
+          // 冰愈之环：柔和的治愈光环
+          const r = f.r || 6;
+          const hc = new THREE.Color(hex).lerp(new THREE.Color(0x86ffbe), 0.6);
+          const m = fxMesh(geo.ring, hc.getHex()); m.rotation.x = -Math.PI / 2; m.position.set(tx, 0.15, -td);
+          const o = addFx(rings, m, 1.0); o.from = 0.3; o.grow = r - 0.3; o.alpha = 0.8;
+          const fill = fxMesh(geo.disc, hc.getHex()); fill.rotation.x = -Math.PI / 2; fill.position.set(tx, 0.1, -td);
+          const o2 = addFx(rings, fill, 1.0); o2.from = 0.2; o2.grow = r * 0.7; o2.alpha = 0.16;
+          for (let i = 0; i < 22; i++) {
+            const a = Math.random() * 6.283, rr = Math.random() * r;
+            emit(tx + Math.cos(a) * rr, 0.2, -(td + Math.sin(a) * rr), 0, 1.7, 0, 1.3, hc.r, hc.g, hc.b);
+          }
+        } else if (f.fx === 'shield') {
+          // 霜华护盾：罩子落在队友身上
+          const dome = fxMesh(geo.sphere, hex); dome.position.set(tx, 0.95, -td); dome.scale.set(0.9, 1.2, 0.9);
+          addFx(rings, dome, 0.7).alpha = 0.35;
+          const m = fxMesh(geo.ring, hex); m.rotation.x = -Math.PI / 2; m.position.set(tx, 0.16, -td);
+          const o = addFx(rings, m, 0.6); o.from = 0.3; o.grow = 2; o.alpha = 0.85;
+        } else if (f.fx === 'sanctum') {
+          // 极寒圣域：以自己为中心的冻结圈（半径取事件里的 r）
+          const r = f.r || 30;
+          const m = fxMesh(geo.ring, hex); m.rotation.x = -Math.PI / 2; m.position.set(tx, 0.12, -td);
+          const o = addFx(rings, m, 1.4); o.from = 1; o.grow = r * 0.6; o.alpha = 0.7;
+          const dome = fxMesh(geo.sphere, hex); dome.position.set(tx, 0.1, -td); dome.scale.set(r * 0.8, r * 0.3, r * 0.8);
+          addFx(rings, dome, 1.2).alpha = 0.14;
+          for (let i = 0; i < 60; i++) {
+            const a = Math.random() * 6.283, rr = Math.sqrt(Math.random()) * r;
+            emit(tx + Math.cos(a) * rr, 0.4, -(td + Math.sin(a) * rr), 0, -1.2, 0, 1.6, c[0], c[1], c[2]);
+          }
+          flashLight.position.set(tx, 3, -td); flashLight.color.setHex(hex); flashLight.intensity = 400;
+        } else if (f.fx === 'slam') {
+          // 陨星锻锤 / 裂地锤：砸地
+          const r = f.r || 4;
+          const m = fxMesh(geo.ring, hex); m.rotation.x = -Math.PI / 2; m.position.set(tx, 0.2, -td);
+          const o = addFx(rings, m, 0.6); o.from = 0.4; o.grow = r; o.alpha = 0.95;
+          const fill = fxMesh(geo.disc, hex); fill.rotation.x = -Math.PI / 2; fill.position.set(tx, 0.1, -td);
+          const o2 = addFx(rings, fill, 0.3); o2.from = 0.2; o2.grow = r * 0.9; o2.alpha = 0.45;
+          burst(tx, 0.4, -td, 46, 10, 0.8, c[0], c[1], c[2], 6);
+          burst(tx, 0.4, -td, 20, 6, 1.1, 1, 0.85, 0.5, 7);
+          skillShake = Math.max(skillShake, 0.55);
+        } else if (f.fx === 'melee') {
+          // 近战轻击：身前一小段弧
+          const m = fxMesh(swingArc(f.half || 0.8), hex); m.rotation.x = -Math.PI / 2; m.rotation.z = face; m.position.set(f.x, 0.85, -f.d); m.scale.setScalar(f.range || 2.5);
+          const o = addFx(rings, m, 0.2); o.base = face - 0.5; o.spin = 1; o.alpha = 0.7;
+        } else if (f.fx === 'blink') {
+          // 影袭：原地炸开一团残影
+          burst(f.x, 0.9, -f.d, 18, 4.5, 0.5, c[0], c[1], c[2], 2);
+          const m = fxMesh(geo.ring, hex); m.rotation.x = -Math.PI / 2; m.position.set(f.x, 0.2, -f.d);
+          const o = addFx(rings, m, 0.45); o.from = 0.3; o.grow = 2.6; o.alpha = 0.85;
+        } else if (f.fx === 'link' || f.fx === 'beam') {
+          // 寒霜锁链 / 光束：从施法者到落点拉一条
+          if (tracers.length < 48) tracers.push({ a: [f.x, 1.1, -f.d], b: [tx, 0.9, -td], life: 0.3, max: 0.3, heavy: f.fx === 'beam', charge: 1 });
+          burst(tx, 0.9, -td, 12, 4, 0.35, c[0], c[1], c[2], 2);
         }
         break;
       }
@@ -686,14 +917,36 @@
       }
       case 'enrage': boomShake = Math.max(boomShake, 0.6); break;
       case 'field': {
-        // 持续区域（雷暴领域 / 极寒光环 / 龙卷）：留在原地的弧光再扫一遍
-        if (f.circle) {                                              // 冰封领域：一圈从中心向外扩的环
+        // 持续区域（雷暴领域 / 极寒光环 / 龙卷 / 治疗领域）
+        if (f.heal) {                                               // 治疗领域：柔和的环，色调偏绿，不用刺眼的红橙
+          const hc = new THREE.Color(elHex(f.el)).lerp(new THREE.Color(0x86ffbe), 0.6), rr = f.range || 5;
+          const m = fxMesh(geo.ring, hc.getHex()); m.rotation.x = -Math.PI / 2; m.position.set(f.x, 0.14, -f.d);
+          const o = addFx(rings, m, 0.8); o.from = rr * 0.6; o.grow = rr * 0.4; o.alpha = 0.55;
+          const fill = fxMesh(geo.disc, hc.getHex()); fill.rotation.x = -Math.PI / 2; fill.position.set(f.x, 0.1, -f.d);
+          const o2 = addFx(rings, fill, 0.8); o2.from = 0.2; o2.grow = rr * 0.5; o2.alpha = 0.12;
+          for (let k = 0; k < 6; k++) { const a = Math.random() * 6.283, q = Math.random() * rr; emit(f.x + Math.cos(a) * q, 0.2, -(f.d + Math.sin(a) * q), 0, 1.5, 0, 1.1, hc.r, hc.g, hc.b); }
+        } else if (f.circle) {                                     // 冰封领域：一圈从中心向外扩的环
           const m = fxMesh(geo.ring, elHex(f.el)); m.rotation.x = -Math.PI / 2; m.position.set(f.x, 0.25, -f.d);
           const o = addFx(rings, m, 0.5); o.from = 1; o.grow = f.range - 1;
         } else {
           const m = fxMesh(geo.arc, elHex(f.el)); m.rotation.x = -Math.PI / 2; m.rotation.z = Math.atan2(-f.dx, f.dd) - 0.8; m.position.set(f.x, 0.5, -f.d); m.scale.setScalar(f.range / 10.5);
           addFx(rings, m, 0.42).spin = 1.6;
         }
+        break;
+      }
+      case 'bosscharge': {                               // 首领冲锋：沿路径拉一条光带，终点炸一下
+        const x1 = f.x + f.dx * f.len * 0.8, d1 = f.d + f.dd * f.len * 0.8;
+        ribbon(f.x, f.d, x1, d1, 0xff5533, [1, 0.35, 0.2], 0.4);
+        burst(x1, 0.4, -d1, 26, 8, 0.7, 1, 0.5, 0.3, 6);
+        break;
+      }
+      case 'interrupt': {                                // 读条被打断：首领脚下一圈白光
+        const e = S.enemies.find(o => o.id === f.id);
+        if (e) { const m = fxMesh(geo.ring, 0xffffff); m.rotation.x = -Math.PI / 2; m.position.set(e.x, 0.3, -e.d); const o = addFx(rings, m, 0.5); o.from = 1; o.grow = 6; o.alpha = 0.9; }
+        break;
+      }
+      case 'tetherbreak': {                              // 连线拉断：断点闪一下
+        burst(f.x, 0.8, -f.d, 18, 6, 0.5, 0.6, 1, 0.7, 6);
         break;
       }
       case 'zone': {
@@ -705,6 +958,58 @@
         break;
       }
       case 'blink': burst(f.x, f.y, -f.d, 24, 4, 0.5, 0.6, 0.8, 1, 1); break;
+      case 'swing': {
+        // 近战挥击：朝 (dx,dd) 甩出一道弧光（half 是半角，heavy 更宽更亮）
+        const hex = elHex(f.el), c = elRGB(f.el), half = f.half || 0.8, range = f.range || 2.5;
+        const face = Math.atan2(f.dd || 0, f.dx || 0), sweep = half * 0.9;
+        const m = fxMesh(swingArc(half), hex);
+        m.rotation.x = -Math.PI / 2; m.rotation.z = face; m.position.set(f.x, 0.85, -f.d); m.scale.setScalar(range);
+        const o = addFx(rings, m, f.heavy ? 0.34 : 0.26);
+        o.base = face - sweep; o.spin = sweep * 2; o.alpha = f.heavy ? 1 : 0.75;
+        for (let i = 0; i < (f.heavy ? 16 : 9); i++) {
+          const a = face + (Math.random() - 0.5) * half * 1.6, rr = range * (0.55 + Math.random() * 0.5);
+          emit(f.x + Math.cos(a) * rr, 0.6 + Math.random() * 0.5, -(f.d + Math.sin(a) * rr), 0, 1.2, 0, 0.35, c[0], c[1], c[2]);
+        }
+        break;
+      }
+      case 'shock': {
+        // 地面冲击波：从 (x,d) 向外扩到半径 r 的环
+        const hex = elHex(f.el), c = elRGB(f.el), r = f.r || 2;
+        const m = fxMesh(geo.ring, hex); m.rotation.x = -Math.PI / 2; m.position.set(f.x, 0.22, -f.d);
+        const o = addFx(rings, m, 0.5); o.from = 0.3; o.grow = r - 0.3; o.alpha = 0.9;
+        const m2 = fxMesh(geo.ring, hex); m2.rotation.x = -Math.PI / 2; m2.position.set(f.x, 0.18, -f.d);
+        const o2 = addFx(rings, m2, 0.36); o2.from = 0.2; o2.grow = r * 0.7 - 0.2; o2.alpha = 0.6;
+        for (let i = 0; i < 14; i++) {
+          const a = Math.random() * 6.283, rr = r * (0.55 + Math.random() * 0.5);
+          emit(f.x + Math.cos(a) * rr, 0.12, -(f.d + Math.sin(a) * rr), 0, 1.4 + Math.random(), 0, 0.5, c[0], c[1], c[2]);
+        }
+        break;
+      }
+      case 'teleport': {
+        // 瞬移：起点终点各炸一下，中间拉一条拖尾
+        const hex = elHex(f.el), c = elRGB(f.el);
+        const x0 = f.fx || 0, d0 = f.fd || 0, x1 = f.x || 0, d1 = f.d || 0;
+        burst(x0, 0.7, -d0, 16, 4, 0.45, c[0], c[1], c[2], 2);
+        burst(x1, (f.y || 0) + 0.5, -d1, 22, 5.5, 0.5, c[0], c[1], c[2], 2.5);
+        ribbon(x0, d0, x1, d1, hex, c, 0.4);
+        break;
+      }
+      case 'ward': {
+        // 护盾罩：套在某个角色身上，跟着他走
+        const h = S && S.heroes && S.heroes[f.hero];
+        if (h) {                                               // 短的护盾事件不要把长的顶掉
+          const old = wardState[h.charId];
+          wardState[h.charId] = { t: Math.max(old ? old.t : 0, f.dur || 3), hex: elHex(f.el) };
+        }
+        break;
+      }
+      case 'markfx': {
+        // 风痕标记：标记环由 syncEnemies 按 e.markT 画，这里只补一段脉冲
+        const e = S && S.enemies && S.enemies.find(x => x.id === f.id);
+        const v = e && views.get(e.id);
+        if (v) v.userData.markPulse = Math.max(v.userData.markPulse || 0, f.dur || 2);
+        break;
+      }
       case 'dash': { const e = S && S.enemies.find(x => x.id === f.id); if (e) burst(e.x, e.y + e.h * 0.4, -e.d, 10, 3, 0.3, 1, 1, 1, 0.5); break; }
       case 'eheal': burst(f.x, f.y, -f.d, 10, 2.5, 0.6, 0.4, 1, 0.5, 2.5); break;
       case 'hurt': hurtShake = 1; break;
@@ -724,10 +1029,19 @@
         o.life -= dt;
         if (o.life <= 0) { o.mesh.visible = false; scene.remove(o.mesh); o.mesh.material.dispose(); list.splice(i, 1); continue; }      // 特效是一次性的，材质用完就释放
         const k = 1 - o.life / o.max;
-        o.mesh.material.opacity = Math.pow(1 - k, 1.5) * 0.85;
+        o.mesh.material.opacity = Math.min(1, Math.pow(1 - k, 1.5) * (o.alpha != null ? o.alpha : 0.85));
         if (o.grow) o.mesh.scale.setScalar(Math.max(0.5, (o.from || 1) + k * o.grow));
-        if (o.spin) o.mesh.rotation.z = k * o.spin;
+        if (o.spin) o.mesh.rotation.z = (o.base || 0) + k * o.spin;
       }
+    }
+    // 瞬移 / 冲刺的地面光带
+    for (let i = trails.length - 1; i >= 0; i--) {
+      const o = trails[i];
+      o.life -= dt;
+      if (o.life <= 0) { o.mesh.visible = false; scene.remove(o.mesh); o.mesh.material.dispose(); trails.splice(i, 1); continue; }
+      const k = 1 - o.life / o.max;
+      o.mesh.material.opacity = Math.pow(1 - k, 1.6) * 0.9;
+      o.mesh.scale.set(o.len, (o.w || 0.45) * (1 - k * 0.7), 1);
     }
     for (const m of meteors) {
       if (m.life <= 0) continue;
@@ -786,7 +1100,7 @@
 
   /** 画面层当前状态（调试用）。 */
   V.stats = function () {
-    return { views: views.size, tracers: tracers.length, rings: rings.length, shells: shells.length, meteors: meteors.filter(m => m.life > 0).length, particles: P.n, flash: Math.round(flashLight.intensity), cam: camera.position.toArray().map(v => +v.toFixed(2)), rot: [camera.rotation.x, camera.rotation.y].map(v => +v.toFixed(3)), children: scene.children.length };
+    return { views: views.size, tracers: tracers.length, rings: rings.length, shells: shells.length, trails: trails.length, meteors: meteors.filter(m => m.life > 0).length, particles: P.n, flash: Math.round(flashLight.intensity), cam: camera.position.toArray().map(v => +v.toFixed(2)), rot: [camera.rotation.x, camera.rotation.y].map(v => +v.toFixed(3)), children: scene.children.length };
   };
 
   /** 只推进特效计时（弹道、粒子、冲击波、闪光），不渲染。 */
@@ -798,8 +1112,8 @@
   V.render = function (S, dt, time, charge) {
     if (S) {
       if (S.room) { if (roomOf !== S) { hideRoom(); roomOf = S; } syncRoom(S, time); } else hideRoom();
-      syncEnemies(S, time); syncHeroes(S, time, dt); syncAim(S, time);
-    } else { hideAim(); hideHeroes(); hideRoom(); }
+      syncEnemies(S, time, dt); syncHeroes(S, time, dt); syncAim(S, time); syncHazards(S, time);
+    } else { hideAim(); hideHeroes(); hideRoom(); syncHazards(null, time); }
     renderer.render(scene, camera);
   };
 
