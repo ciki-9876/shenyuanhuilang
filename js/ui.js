@@ -423,7 +423,8 @@
   function itemCard(o, m, act, arg, extra) {
     const it = o.item, T = G.ITEM_TIERS[o.rar], sl = it.slot, cid = m.charId;
     const own = Run.stacks(m, it.id), tag = (sl ? (sl === 'r' ? `奥义「${G.skillLabel(cid, 'r', Meta.save)}」` : `${G.SLOT_NAME[sl]}「${G.skillLabel(cid, sl, Meta.save)}」${m.skills[sl] ? `Lv.${m.skills[sl]} → ${m.skills[sl] + 1}` : '未解锁 → 解锁'}`) : '通用遗物') + (own ? ` · 已有 ${own} 层，再拿数值叠加` : '');
-    return `<button class="card ${it.mut ? 'mut' : ''}" style="border-color:${it.mut ? '' : T.c}" data-act="${act}" data-arg="${arg}"><div class="card-top"><i class="ico">${G.icon('item', it.id, { rar: o.rar })}</i><div><div class="rar" style="color:${T.c}">${T.n}遗物</div><b>${esc(G.withKeys(cid, it.name, Meta.save))}</b></div></div><p>${esc(G.withKeys(cid, it.desc(o.rar), Meta.save))}</p><div class="build">${tag}</div>${extra || ''}</button>`;
+    const tags = (sl && sl === Run.plan(m)[0] ? '<span class="tag hot">主技能</span>' : '') + (sl && sl !== 'r' && !m.skills[sl] ? '<span class="tag">能解锁</span>' : '');
+    return `<button class="card ${it.mut ? 'mut' : ''}" style="border-color:${it.mut ? '' : T.c}" data-act="${act}" data-arg="${arg}"><div class="card-top"><i class="ico">${G.icon('item', it.id, { rar: o.rar })}</i><div><div class="rar" style="color:${T.c}">${T.n}遗物</div><b>${esc(G.withKeys(cid, it.name, Meta.save))}</b></div></div><p>${esc(G.withKeys(cid, it.desc(o.rar), Meta.save))}</p><div class="build">${tag}</div>${tags ? `<div class="tags">${tags}</div>` : ''}${extra || ''}</button>`;
   }
   function relicCard(r, m) {
     const sl = r.slot, cid = m.charId;
@@ -439,13 +440,13 @@
     const R = d.R, gains = [`符石 +${R.soul}`, `金币 +${Math.round(R.gold)}`, `经验 +${Math.round(R.exp)}`, R.jade ? `魂石 +${R.jade}` : '', d.got && d.got.length ? '装备：' + d.got.map(relicName).join('、') : ''].filter(Boolean);
     const cards = d.offers.map(o => itemCard(o, d.m || d.run, 'pick', o.key)).join('') || '<div class="empty">已经没有可拿的遗物了，折成 40 符石。</div>';
     return `<section class="screen"><div class="panel wide">${head(d.title, true)}${pickPortrait(d.m || d.run)}
-      <div class="gains">${gains.map(g => `<span>${esc(g)}</span>`).join('')}</div><div class="cards">${cards}</div>
+      <div class="gains">${gains.map(g => `<span>${esc(g)}</span>`).join('')}</div>${d.mates ? `<div class="result-text">队友自己挑了：${esc(d.mates)}</div>` : ''}<div class="cards">${cards}</div>
       <div class="foot"><span>${d.offers.length ? '三选一。遗物只强化技能数值和简单机制，不改角色面板；对应技能 +1 级。' : ''}</span>${d.offers.length ? '<button class="link" data-act="skip">不拿，直接离开</button>' : '<button class="btn" data-act="skip">继续</button>'}</div></div></section>`;
   }
   function relicpick(d) {
     const cards = d.offers.map(r => relicCard(r, d.m || d.run)).join('') || '<div class="empty">已经没有可拿的圣物了。</div>';
     return `<section class="screen"><div class="panel wide">${head(d.title || '选择圣物', true)}${pickPortrait(d.m || d.run)}${runStatus(d.run)}
-      <p class="lede">圣物决定本局的流派：拿到后对应技能解锁并 +1 级，并获得传说级的机制强化。每个圣物一局只能拿一次。</p>
+      <p class="lede">圣物决定本局的流派：拿到后对应技能解锁并 +1 级，并获得传说级的机制强化。每个圣物一局只能拿一次。</p>${d.mates ? `<div class="result-text">队友自己挑了：${esc(d.mates)}</div>` : ''}
       <div class="cards">${cards}</div>${d.offers.length ? '' : '<div class="row"><button class="btn" data-act="skiprelic">继续</button></div>'}</div></section>`;
   }
   /** 安全屋里的摊位：常规商人（遗物 + 药剂）、黑市（异变遗物 + 异变圣物）、福星（免费赠礼）。 */
@@ -456,7 +457,7 @@
     let body = '';
     if (sh.type === 'regular') {
       body = `<p class="lede">同一件遗物最多叠 ${CFG.ITEM_STACK_MAX} 层（数值叠加）。越买越贵：每多 1 件道具涨 ${Math.round(CFG.SHOP.perPiece * 100)}%，每深入一幕再涨 ${Math.round((CFG.SHOP.actMul - 1) * 100)}%。连续 ${CFG.PITY_ROOMS} 间房没拿到道具的人，老板会白送一件。</p>
-      <div class="cards">${sh.offers.map((o, i) => itemCard(o, m, 'buy', i, `<div class="price ${m.soul >= o.price ? '' : 'off'}">${o.price} 符石</div>`)).join('') || '<div class="empty">这个货架卖空了。</div>'}</div>
+      <div class="cards">${sh.offers.map((o, i) => ({ o, i })).sort((a, b) => Run.itemScore(m, b.o.item, b.o.rar) - Run.itemScore(m, a.o.item, a.o.rar) || a.i - b.i).map(({ o, i }) => itemCard(o, m, 'buy', i, `<div class="price ${m.soul >= o.price ? '' : 'off'}">${o.price} 符石</div>`)).join('') || '<div class="empty">这个货架卖空了。</div>'}</div>
         <div class="row"><button class="btn ghost ${m.soul >= sh.potion.price ? '' : 'off'}" data-act="buypotion">${nm}回复 35% 生命<kbd>${sh.potion.price} 符石</kbd></button>
         </div>`;
     } else if (sh.type === 'black') {
@@ -505,12 +506,19 @@
       ${d.text ? `<div class="result-text">${esc(d.text)}</div><div class="row"><button class="btn" data-act="leave">继续</button></div>`
         : `<div class="col-btns">${ev.options.map(o => `<button class="btn ghost" data-act="eventopt" data-arg="${o.id}">${esc(o.label)}<kbd>${esc(o.sub)}</kbd></button>`).join('')}</div>`}</div></section>`;
   }
+  /** 试玩记录（?playtest 或 G.debug.playtest(true)）：这一局的时间都花在哪。 */
+  function ptBlock(p) {
+    if (!p) return '';
+    const mm = s => Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒';
+    const rows = [['战斗', mm(p.t.battle)], ['安全屋', mm(p.t.safe)], ['三选一', mm(p.t.pick)], ['地图', mm(p.t.map)], ['每次安全屋', p.safeMed + ' 秒（中位，最长 ' + p.safeMax + '）'], ['每次三选一', p.pickMed + ' 秒（中位，最长 ' + p.pickMax + '）'], ['开货架 / 买下', p.shop + ' / ' + p.buys], ['三选一（你 / 队友）', p.picks + ' / ' + p.matePicks], ['保底赠礼', p.pity], ['阵亡', p.deaths.map(x => '第 ' + (x.act + 1) + ' 幕 ' + ((G.ROOM[x.type] || {}).name || x.type)).join('、') || '—']];
+    return `<h3>试玩记录</h3><div class="stats">${rows.map(r => `<div><span>${r[0]}</span><b>${esc(String(r[1]))}</b></div>`).join('')}</div>`;
+  }
   function result(d) {
     const run = d.run, act = Math.min(3, run.act + (run.won ? 0 : 1));
     const rows = [['结果', run.won ? '通关' : '阵亡'], ['到达', '第 ' + act + ' 幕'], ['房间', run.rooms], ['首领', run.bosses], ['圣物', Run.members(run).reduce((n, m) => n + m.relics.length, 0)], ['遗物', Run.members(run).reduce((n, m) => n + m.items.length, 0)], ['装备', '+' + run.total.relics], ['金币', '+' + d.gold], ['经验', '+' + d.exp], ['魂石', '+' + d.jade]];
     return `<section class="screen"><div class="panel">${head(run.won ? '远征完成' : '远征失败', true)}
       <p class="lede">${run.won ? '三幕全部打通。带回的奖励已经存进存档。' : '你倒在了回廊里。带回的奖励已经存进存档——升级、装备、召唤，下一次会更远。'}</p>
-      <div class="stats">${rows.map(r => `<div><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</div>
+      <div class="stats">${rows.map(r => `<div><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</div>${ptBlock(d.pt)}
       <div class="row"><button class="btn" data-act="go" data-arg="menu">回主菜单</button></div></div></section>`;
   }
 

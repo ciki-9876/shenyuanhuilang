@@ -31,46 +31,18 @@ function fight(run, spec, seed, skill, onSec) {
   while (!S.over && S.t < 900) { bot(S, inp); G.step(S, inp, DT); S.fx.length = 0; if (onSec && ++n % 60 === 0) onSec(S); }
   return S;
 }
-const SLOTS = ['lmb', 'rmb', 'q', 'w', 'e', 'r'];
-/** 某个队员的技能按「该先投谁」排序：叠得多的优先，其次是有圣物的。 */
-function plan(m) {
-  const all = G.Run.itemsOf(m.charId), n = {};
-  for (const k of m.items) { const it = all.find(x => x.id === k.slice(0, k.lastIndexOf('@'))); if (it && it.slot) n[it.slot] = (n[it.slot] || 0) + 1; }
-  const rel = G.Run.relicsOf(m.charId).filter(r => m.relics.includes(r.id) && r.slot).map(r => r.slot);
-  return SLOTS.slice().sort((a, b) => (n[b] || 0) - (n[a] || 0) || (rel.includes(b) ? 1 : 0) - (rel.includes(a) ? 1 : 0) || SLOTS.indexOf(a) - SLOTS.indexOf(b));
-}
-/** 一件遗物对这个队员的吸引力：主技能 10、第二个技能 6、通用 3、别的技能 1，品质加分。 */
-function want(m, it, rar) { const p = plan(m), sl = it.slot; return (sl === p[0] ? 10 : sl === p[1] ? 6 : sl ? 1 : 3) + (rar || 0) * 0.4; }
 /** 这件异变遗物 / 圣物会不会每次施放都掉血、每进一间战斗房就掉血？ */
 function costsHp(it, rar) {
   const mods = G.ST.newMods();
   if (it.slot) it.apply(mods, rar || 0); else it.apply(mods);
   return Object.keys(mods).some(k => (/HpCost$/.test(k) || k === 'roomHpLoss') && mods[k] > 0);
 }
-/** 机器人挑圣物：开局拿技能圣物（法术优先）；之后只拿通用的和第二个技能的，拿不到就跳过（保持套路集中）。 */
-function pickRelic(run, save, first) {
-  let took = false;
-  for (const m of G.Run.members(run)) {
-    const offers = G.Run.offerRelics(run, first, m);
-    if (!offers.length) continue;
-    const skillRelics = G.Run.relicsOf(m.charId).filter(r => m.relics.includes(r.id) && r.slot).length;
-    let best = null, bs = -1;
-    for (const r of offers) {
-      const s = first ? (r.slot === 'q' || r.slot === 'w' || r.slot === 'e' ? 12 : r.slot ? 10 : 1) : !r.slot ? 6 : skillRelics < 2 ? 3 : 0.5;
-      if (s > bs) { bs = s; best = r; }
-    }
-    if (bs >= 1 && G.Run.takeRelic(run, best.id, save, m)) took = true;
-  }
-  return took;
-}
+// 机器人怎么挑：和游戏里「队友自己挑」用的是同一套（Run.autoItem / Run.autoRelic）。
+// 队长在「第三个技能的圣物」上宁可不要（skipWeak），队友则有什么拿什么。
+const want = (m, it, rar) => G.Run.itemScore(m, it, rar);
+function pickRelic(run, save, m, first) { return !!G.Run.autoRelic(run, m, first, save, m === run); }
 /** 机器人给某一名队员挑一件遗物。拿不到就折成 40 符石。 */
-function pickItemFor(run, save, m, tier) {
-  const offers = G.Run.offerItems(run, tier, m);
-  if (!offers.length) { m.soul += 40; return false; }
-  let best = offers[0], bs = -1;
-  for (const o of offers) { const s = want(m, o.item, o.rar); if (s > bs) { bs = s; best = o; } }
-  return G.Run.takeItem(run, best.key, save, m);
-}
+function pickItemFor(run, save, m, tier) { return !!G.Run.autoItem(run, m, tier, save); }
 function pickItem(run, save, tier) { let any = false; for (const m of G.Run.members(run)) if (pickItemFor(run, save, m, tier)) any = true; return any; }
 /** 队长这一局的套路搭得怎么样。 */
 function buildOf(run) {
@@ -139,7 +111,7 @@ function playRun(save, seed, skill, onSec) {
     earn(m, src, n) { if (m === run) L().income[src] += n; },
     spend(m, sink, n) { if (m === run) L().spend[sink] += n; },
   };
-  if (pickRelic(run, save, true)) led.got(run, 'start');                // 开局圣物（每人至少一张角色专属）
+  if (pickRelic(run, save, run, true)) led.got(run, 'start');                // 开局圣物（每人至少一张角色专属）
   while (!run.over) {
     const opts = G.Run.options(run), hp = run.hp / run.hpMax;
     const node = opts.find(n => n.type === 'rest' && hp < 0.6) || opts.find(n => n.type === 'elite' && hp > 0.7) || opts.find(n => n.type === 'battle') || opts[0];
@@ -165,7 +137,7 @@ function playRun(save, seed, skill, onSec) {
       if (R.heal) G.Run.heal(run, R.heal);
       // 第十一版：战斗房不再必给三选一；首领房仍然先选遗物、再选圣物，然后进下一幕
       if (kind === 'boss') {
-        for (const m of mems) { if (pickItemFor(run, save, m, R.tier)) led.got(m, 'boss'); if (pickRelic(run, save, false)) led.got(m, 'boss'); }
+        for (const m of mems) { if (pickItemFor(run, save, m, R.tier)) led.got(m, 'boss'); if (pickRelic(run, save, m, false)) led.got(m, 'boss'); }
         G.Run.advance(run);
       }
     } else if (kind === 'chest') {
@@ -202,7 +174,7 @@ if (require.main === module) {
   if (process.argv[2] === 'battle') {
     const act = +process.argv[3] || 0, layer = +process.argv[4] || 0, type = process.argv[5] || 'battle', lv = +process.argv[6] || 1;
     const save = freshSave(null, lv), run = G.Run.create(save, save.active, 1);
-    run.act = act; pickRelic(run, save, true);
+    run.act = act; pickRelic(run, save, run, true);
     const S = fight(run, { type, level: type === 'boss' ? G.CFG.ACTS[act].bossLv : G.CFG.ACTS[act].lv[0] + layer, depth: act * 15 + layer, count: 14, elites: 1, waves: 3, interval: 0.3, cap: 50, mobHp: G.CFG.MOB_HP, boss: G.CFG.ACTS[act].boss, adds: 2, addsEvery: 12, addWaves: 3 }, 7, 0.9);
     const sn = G.snapshot(S);
     console.log(`[${type} 第${act + 1}幕 层${layer} 角色${lv}级] ${S.won ? '通关' : '阵亡'} 用时 ${G.U.fmtTime(S.t)}  击杀 ${sn.kills}  造成 ${sn.dealt}  承受 ${sn.taken}  剩余生命 ${sn.hp}/${sn.maxHp}`);

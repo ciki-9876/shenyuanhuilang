@@ -50,6 +50,7 @@
 - 攻击倍率：出生时记在 `e.atkMul`（小怪 `CFG.MOB_ATK`、变体精英 `CFG.ELITE_ATK`、其余 1），近战、落点、爆炸、弹道都乘它——`hurt` 的两条路都吃队伍倍率和 `atkMul`。一百只小怪围上来时「单只打人不疼」是硬要求
 - 机器人：`bot.js` 的 `tail()`（捡钱袋 + 缩圈逃生）放在最后，没有目标提前返回时也要走它。贪还是走不再写死在 `tail()` 里，改由 `ai.js` 的决策层给意图（`h.intent.mode`：fight / loot / escape / follow），`tail()` 只负责把意图变成移动方向
 - 决策层：`ai.js` 用 Yuka 的 goal 模块（`js/vendor/yuka-goal.js`，MIT，别改 vendor 里的代码）做打分仲裁，四个候选的分数在 `scores()`，阈值在 `CFG.AI`。`G.AI.intent(S, h)` 每帧调用、每 0.5 秒重新仲裁；全 0 分时退回打架。浏览器里用 `G.debug.ai()` 看当前意图和分数
+- 敌人模型在 `makeView` 里过一遍 `mergeStatic`：同一组里同材质的静态网格并成一个（按种类缓存几何），动画直接引用的网格保持独立。`V.checkMerge(类型)` 自检合并前后每个三角形的重心一致
 - 画面：`view.js` 的 `syncRing`（阴影环、逃生门、钱袋），`numbers.js` 的 `drawRing`（顶部状态和逃生门标签）。`drawRing` 里别用 `W` 做局部变量名——那是画布宽度
 - 数值在 `data.js` 的 `CFG.MOB_HP` / `MOB_ATK` / `ELITE_*` / `BOSS_HP` / `WAVES` / `WAVE_*` / `RING_*` / `PORTAL_R` / `BAG` / `TEAM_ROOM` / `ROOM`；改完跑 `node tools/battletest.js`
 
@@ -87,6 +88,13 @@
 - 奇遇里直接送 / 换道具的（福星、赌局、祭坛、旅人）只占 `CFG.SAFE_NPC_MIX` 的 9%：每章 10 次奇遇里约 0.9 次，其余是黑市、医师、铁匠、迷途。黑市 / 福星是摊位，**不要**再给它们建站着说话的 NPC（建了会多出一个点不得的假 NPC）
 - 休整的冥想给符石（`CFG.REST_SOUL`），不再直接给遗物
 - 改完跑 `node tools/roomtest.js` 和 `node tools/economy.js`
+- 不用走到摊位前：安全屋里按 B 直接开常规商人的货架（`openStall(0)`）；货架按 `Run.itemScore` 排序，遗物卡上标「主技能」「能解锁」
+
+## 队友自己挑
+
+- 所有「每个队员一份」的奖励都走 `main.js` 的 `deal()`：队长的排进三选一队列，队友的立刻由 `Run.autoItem` / `Run.autoRelic` 挑掉，只弹一条汇总（`mateLog`，显示在下一块三选一面板上）。别再给队友弹三选一
+- `Run.plan` / `Run.itemScore` / `Run.autoItem` / `Run.autoRelic` 是纯逻辑，`tools/sim.js` 用的是同一套（队长在「第三个技能的圣物」上传 `skipWeak`）
+- 福星给队友的赠礼也走 `Run.autoItem`，不弹面板
 - 玩家可见的文案不要写回星铁的叫法（见下方「用语」）
 
 ## 飘字与镜头抖动
@@ -124,6 +132,7 @@
    - 测按住预览：先用 `G.debug.spawn(类型, x, 距离)` 摆好怪物，再派发 `keydown`（或右键 `mousedown`），等几百毫秒后 `G.debug.freeze(true)` 再截图——不定格的话截图前后画面会变
    - 测队伍：控制台里 `G.Meta.save.team = ['rin','jin','lan']` 再 `G.debug.act('start')`；或者 `TEAM=1 node tools/sim.js 6 17 0.5` 跑四人队
    - 测房间：`G.debug.room('dummy')` 木桩试炼（`G.debug.auto(true)` 后 `G.debug.ff(40)` 直接到结算）、`G.debug.room('safe')` 安全屋（`{ npc: 'healer' }`、`{ stalls: [{ type: 'black' }] }`）；走到 NPC / 摊位 / 出口旁按空格互动
+   - 试玩记录：`G.debug.playtest(true)`（或网址加 `?playtest`），结算界面会多一块「这一局的时间都花在哪」；性能：`G.debug.perf(true)` 加 `G.debug.stress(100)`；模型合并自检：`G.V.checkMerge('skeleton')`
    - 整局回归：`tools/regress.sh`（驱动脚本 `tools/drive.js` 认得所有界面，遇到不认识的界面就停；跑的时候不要用浏览器做别的事）
    - 测怪物机制：主菜单进「波次模拟」，切到「自定义」勾几只怪，点「开打这一波」；或者在控制台用 `G.debug.act('wave', 'tab:custom')`、`G.debug.act('wavec', 'sk_mage:1')`、`G.debug.act('wavestart')`
    - `tools/ab.sh` 的 `reload` 会先强制重新校验所有脚本再刷新：浏览器按「上次修改时间的 10%」缓存脚本，刚改完就刷新可能还在用旧版

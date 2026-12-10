@@ -607,7 +607,47 @@
     }
   }
 
-  function makeView(type) {
+  /**
+   * 把一个组里「同一材质、没有子节点、没被动画引用」的网格并成一个，减少绘制次数（同屏 100 只怪时这是瓶颈）。
+   * 合并后的几何按「怪物种类 + 遍历顺序」缓存，同种怪共用一份。镜像过的网格（缩放为负）不并，三角形朝向会反。
+   */
+  const mergeCache = {};
+  let mergeGid = 0;
+  function mergeStatic(group, keep, type) {
+    const by = new Map();
+    for (const o of group.children) {
+      if (!o.isMesh || o.children.length || keep.has(o) || !o.visible) continue;
+      const g = o.geometry;
+      if (!g || !g.attributes.position || !g.attributes.normal) continue;
+      o.updateMatrix();
+      if (o.matrix.determinant() < 0) continue;
+      if (!by.has(o.material)) by.set(o.material, []);
+      by.get(o.material).push(o);
+    }
+    const cache = mergeCache[type] || (mergeCache[type] = {}), id = type + ':' + (++mergeGid);
+    let i = 0;
+    for (const [mat, list] of by) {
+      const key = id + ':' + (i++);
+      if (list.length < 2) continue;
+      let geo = cache[key];
+      if (!geo) {
+        const parts = list.map(o => { const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(o.matrix); return g; });
+        const n = parts.reduce((sum, g) => sum + g.attributes.position.count, 0), pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
+        let off = 0;
+        for (const g of parts) { pos.set(g.attributes.position.array, off * 3); nor.set(g.attributes.normal.array, off * 3); off += g.attributes.position.count; g.dispose(); }
+        geo = cache[key] = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+        geo.computeBoundingSphere();
+      }
+      const m = new THREE.Mesh(geo, mat);
+      for (const o of list) group.remove(o);
+      group.add(m);
+    }
+    for (const c of group.children) if (c.isGroup) mergeStatic(c, keep, type);
+  }
+
+  function makeView(type, noMerge) {
     const T = TYPES[type], race = T.race || type, outer = new THREE.Group(), body = new THREE.Group();
     const L = (color, extra) => new THREE.MeshLambertMaterial(Object.assign({ color, flatShading: true }, extra || {}));
     const mats = {
@@ -618,6 +658,7 @@
     // 变体怪用所属种族的模型，再加配件、按 sc 缩放；血族领主和织命者共用一套模型；熔核巨像是放大版的石像巨像
     const parts = (BUILD[type === 'golem' ? 'brute' : race] || BUILD.boss)(body, mats);
     if (T.gear) addGear(body, T.gear, mats, T);
+    if (!noMerge) mergeStatic(body, new Set(Object.values(parts).filter(o => o && o.isMesh)), type);      // 动画直接引用的网格（躯干、头、披风）保持独立，其余按材质合并
     const shadow = new THREE.Mesh(geo.disc, MAT.shadow);
     shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.03; shadow.scale.setScalar(T.r * 1.6);
     const mark = new THREE.Mesh(markGeo, new THREE.MeshBasicMaterial({ color: 0x9ff3ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
@@ -690,6 +731,30 @@
     }
   }
 
+  /** 自检：合并前后的模型是否完全一样——比较每个三角形的重心（模型空间）。返回 { tris, maxDiff, meshesBefore, meshesAfter }。 */
+  V.checkMerge = function (type) {
+    const tris = v => {
+      v.userData.body.updateMatrixWorld(true);
+      const out = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+      v.userData.body.traverse(o => {
+        if (!o.isMesh) return;
+        const pos = o.geometry.attributes.position, idx = o.geometry.index, n = idx ? idx.count : pos.count;
+        for (let i = 0; i < n; i += 3) {
+          const ia = idx ? idx.getX(i) : i, ib = idx ? idx.getX(i + 1) : i + 1, ic = idx ? idx.getX(i + 2) : i + 2;
+          a.fromBufferAttribute(pos, ia).applyMatrix4(o.matrixWorld); b.fromBufferAttribute(pos, ib).applyMatrix4(o.matrixWorld); c.fromBufferAttribute(pos, ic).applyMatrix4(o.matrixWorld);
+          out.push((a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, (a.z + b.z + c.z) / 3);
+        }
+      });
+      return out;
+    };
+    const A = makeView(type, true), B = makeView(type, false), ta = tris(A), tb = tris(B), key = t => t.map((v, i) => v * (i % 3 === 0 ? 1 : i % 3 === 1 ? 1.37 : 1.91)).sort((x, y) => x - y);
+    const ka = key(ta), kb = key(tb);
+    let maxDiff = 0;
+    if (ka.length !== kb.length) maxDiff = Infinity; else for (let i = 0; i < ka.length; i++) maxDiff = Math.max(maxDiff, Math.abs(ka[i] - kb[i]));
+    let ma = 0, mb = 0;
+    A.userData.body.traverse(o => { if (o.isMesh) ma++; }); B.userData.body.traverse(o => { if (o.isMesh) mb++; });
+    return { type, tris: ta.length / 3, maxDiff, meshesBefore: ma, meshesAfter: mb };
+  };
   /** 清掉场上所有敌人模型（回标题时用）。 */
   V.clear = function () {
     for (const [, v] of views) {
@@ -1255,7 +1320,7 @@
 
   /** 画面层当前状态（调试用）。 */
   V.stats = function () {
-    return { views: views.size, tracers: tracers.length, rings: rings.length, shells: shells.length, trails: trails.length, meteors: meteors.filter(m => m.life > 0).length, particles: P.n, flash: Math.round(flashLight.intensity), cam: camera.position.toArray().map(v => +v.toFixed(2)), rot: [camera.rotation.x, camera.rotation.y].map(v => +v.toFixed(3)), children: scene.children.length };
+    return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, views: views.size, tracers: tracers.length, rings: rings.length, shells: shells.length, trails: trails.length, meteors: meteors.filter(m => m.life > 0).length, particles: P.n, flash: Math.round(flashLight.intensity), cam: camera.position.toArray().map(v => +v.toFixed(2)), rot: [camera.rotation.x, camera.rotation.y].map(v => +v.toFixed(3)), children: scene.children.length };
   };
 
   /** 只推进特效计时（弹道、粒子、冲击波、闪光），不渲染。 */

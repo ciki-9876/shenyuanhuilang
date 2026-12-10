@@ -208,6 +208,9 @@ h3 { font-size: 13px; color: var(--gold); letter-spacing: 0.2em; margin: 14px 0 
 .card .build { font-size: 11px; color: var(--gold); }
 .card .price { font-size: 13px; font-weight: 800; }
 .card .price.off { color: #777; }
+.card .tags { display: flex; gap: 6px; margin-top: 6px; }
+.card .tag { font-size: 11px; padding: 1px 7px; border-radius: 9px; border: 1px solid var(--line); color: var(--muted); }
+.card .tag.hot { border-color: var(--gold); color: var(--gold); }
 .gains { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--gold); margin: 6px 0; }
 .result-text { margin: 14px 0; padding: 12px 14px; border-left: 3px solid var(--gold); background: rgba(0, 0, 0, 0.25); font-size: 14px; line-height: 1.7; }
 .build-row { border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; display: grid; gap: 3px; font-size: 12px; color: var(--muted); }

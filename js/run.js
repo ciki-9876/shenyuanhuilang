@@ -169,6 +169,35 @@
     return out;
   };
 
+  // ---------------------------------------------------------------- 队友（和模拟里的机器人）怎么自己挑
+  const SLOTS = ['lmb', 'rmb', 'q', 'w', 'e', 'r'];
+  /** 某个队员的技能按「该先投谁」排序：叠得多的优先，其次是有圣物的。 */
+  Run.plan = function (m) {
+    const all = Run.itemsOf(m.charId), n = {}, rel = Run.relicsOf(m.charId).filter(r => m.relics.includes(r.id) && r.slot).map(r => r.slot);
+    for (const k of m.items) { const it = all.find(x => x.id === k.slice(0, k.lastIndexOf('@'))); if (it && it.slot) n[it.slot] = (n[it.slot] || 0) + 1; }
+    return SLOTS.slice().sort((a, b) => (n[b] || 0) - (n[a] || 0) || (rel.includes(b) ? 1 : 0) - (rel.includes(a) ? 1 : 0) || SLOTS.indexOf(a) - SLOTS.indexOf(b));
+  };
+  /** 一件遗物对这个队员的吸引力：主技能 10、第二个技能 6、通用 3、别的技能 1，品质加分。 */
+  Run.itemScore = function (m, it, rar) { const p = Run.plan(m), sl = it.slot; return (sl === p[0] ? 10 : sl === p[1] ? 6 : sl ? 1 : 3) + (rar || 0) * 0.4; };
+  /** 替某个队员从三选一里挑一件遗物并拿走。返回拿到的 { key, item, rar }；没得拿就折成 40 符石，返回 null。 */
+  Run.autoItem = function (run, m, tier, save) {
+    const of = Run.offerItems(run, tier, m);
+    if (!of.length) { m.soul += 40; return null; }
+    let best = of[0], bs = -1;
+    for (const o of of) { const s = Run.itemScore(m, o.item, o.rar); if (s > bs) { bs = s; best = o; } }
+    return Run.takeItem(run, best.key, save, m) ? best : null;
+  };
+  /** 替某个队员挑圣物：开局拿法术的，之后拿通用的、第二个技能的。skipWeak：第三个技能的圣物宁可不要（模拟里的队长用）。 */
+  Run.autoRelic = function (run, m, first, save, skipWeak) {
+    const of = Run.offerRelics(run, first, m);
+    if (!of.length) return null;
+    const skillRelics = Run.relicsOf(m.charId).filter(r => m.relics.includes(r.id) && r.slot).length;
+    let best = null, bs = -1;
+    for (const r of of) { const s = first ? (r.slot === 'q' || r.slot === 'w' || r.slot === 'e' ? 12 : r.slot ? 10 : 1) : !r.slot ? 6 : skillRelics < 2 ? 3 : skipWeak ? 0.5 : 1; if (s > bs) { bs = s; best = r; } }
+    if (bs < 1) return null;
+    return Run.takeRelic(run, best.id, save, m) ? best : null;
+  };
+
   // ---------------------------------------------------------------- 房间
   /** 这间房要打什么：敌人等级、数量、精英 / 首领。 */
   Run.spec = function (run, node) {

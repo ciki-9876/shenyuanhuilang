@@ -104,6 +104,19 @@ for (const team of [false, true]) {
   console.log('冥想：', G.Run.rest(r3, 'meditate'), '符石', s0, '→', r3.soul);
 }
 
+// 队友自己挑（第十一版批 P0）：按自己的套路挑，优先主技能；开局圣物优先法术
+{
+  const s = fresh(true), run = G.Run.create(s, s.active, 31), mems = G.Run.members(run);
+  for (const m of mems) { const r = G.Run.autoRelic(run, m, true, s); console.log(m === run ? '队长' : '队友', m.charId, '开局圣物', r && r.name, '| 技能等级', JSON.stringify(m.skills)); }
+  const mate = mems[1], main = G.Run.plan(mate)[0];
+  let hits = 0, n = 0;
+  for (let i = 0; i < 100; i++) { const o = G.Run.autoItem(run, mate, 1, s); if (o) { n++; if (o.item.slot === main) hits++; } }
+  const cap = G.Run.itemsOf(mate.charId).filter(it => !it.mut && it.slot === main).length * G.CFG.ITEM_STACK_MAX;
+  console.log('队友连拿 100 件：主技能（' + main + '）的件数', hits, '（应等于主技能能叠的总数 ' + cap + '，叠满后才会去投别的技能）；拿到', n, '件');
+  const solo = G.Run.create(fresh(false), 'erin', 32);
+  console.log('单人开局圣物', G.Run.autoRelic(solo, solo, true, s) && solo.relics.length, '件；一件遗物都没有时 autoItem 给 40 符石：', (() => { const r2 = G.Run.create(fresh(false), 'erin', 33); for (const it of G.Run.itemsOf('erin')) { if (!it.mut) { G.Run.takeItem(r2, it.id + '@0', s, r2); G.Run.takeItem(r2, it.id + '@0', s, r2); } } const before = r2.soul, o = G.Run.autoItem(r2, r2, 1, s); return o === null && r2.soul === before + 40; })());
+}
+
 // 安全屋的房间：商人、奇遇 NPC、出口
 {
   const s = fresh(false), run = G.Run.create(s, s.active, 9);
