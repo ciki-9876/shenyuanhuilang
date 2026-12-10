@@ -30,8 +30,10 @@
     DUMMY_FRAG_TIER1: 6, DUMMY_FRAG_TIER2: 14,      // 碎片达到多少，结算时给一次普通 / 精英品质的三选一
     DUMMY_BASE_SOUL: 20,              // 只要参加就有的保底符石
     DECOY_GOLD: 15, DECOY_HP: 0.02,   // 打中小可爱的惩罚：扣金币、扣生命上限的比例
-    EVENT_NPC: 0.25,                  // 事件房里出现 NPC 奇遇的概率（其余是玩法房）
-    STALL_BLACK: 0.15, STALL_FORTUNE: 0.1, STALL_SECOND: 0.4,      // 商店房里黑市 / 福星 / 第二个常规摊位的出现概率
+    // 安全屋（每个房间之后都进）：常规商人必出；奇遇 NPC 每章固定出现 SAFE_NPC_PER_ACT 次
+    SAFE_NPC_PER_ACT: 10,              // 每章奇遇 NPC 出现的次数（需求是 8–12 个，取 10）
+    SAFE_NPC_MIX: [['black', 14], ['fortune', 14], ['healer', 16], ['smith', 10], ['gamble', 12], ['altar', 10], ['lost', 12], ['traveler', 12]],      // 奇遇 NPC 的种类和权重
+    SAFE_HEAL: 0.35,                   // 医师：全队回复多少生命
     TEAM_AI_SKILL: 0.75,            // AI 队友的操作水平（1 = 百发百中，0.5 = 普通玩家）
     TEAM_COUNT: 0.6,                // 队伍每多一个人，普通房间的怪物数量增加多少（按单人数量算）
     TEAM_HP: 0.5,                   // 队伍每多一个人，普通怪的生命增加多少
@@ -70,7 +72,7 @@
       FOLLOW_D: 5,                    // 队友离队长超过几米就往回靠
       EMPTY_ESCAPE: 0.7,              // 场上清空、门开着时的逃生分
     },
-    // 事件房的玩法分布：木桩试炼 / 陷阱躲避 / 解密（奇遇 NPC 之后迁到安全屋）
+    // 事件房的玩法分布：木桩试炼 / 陷阱躲避 / 解密（奇遇 NPC 在安全屋里，不占事件房）
     EVENT_MIX: [['dummy', 25], ['trap', 40], ['puzzle', 35]],
     // 陷阱躲避（js/traps.js）：活满 TRAP_TIME 秒碎片最多，中途出局的拿得少
     TRAP_TIME: 40, TRAP_INV: 0.9, TRAP_SLOW_T: 1.5, TRAP_KNOCK: 2.2,      // 碰到机关后的无敌时间 / 减速时间 / 弹开距离
@@ -732,7 +734,6 @@
   G.ROOM = {
     battle: { name: '战斗', icon: '⚔', desc: '一队敌人。通关后开启宝箱。' },
     elite: { name: '精英', icon: '✦', desc: '有强敌坐镇。宝箱品质更高，并掉落装备。' },
-    shop: { name: '商店', icon: '◈', desc: '用符石购买强化、药剂和装备。' },
     rest: { name: '休整', icon: '☾', desc: '回复生命，或静心冥想获得一个通用强化。' },
     event: { name: '事件', icon: '?', desc: '未知的遭遇。' },
     chest: { name: '宝箱', icon: '▣', desc: '直接获得一个高品质强化。' },
@@ -755,5 +756,8 @@
     { id: 'traveler', name: '旅人', text: '一位旅人向你道谢，留下了一袋魂石和一包杂物。（全队生效）', options: [
       { id: 'go', label: '收下', sub: '80 魂石 + 每人一次普通三选一' },
       { id: 'leave', label: '婉拒', sub: '什么也不发生' }] },
+    { id: 'healer', name: '医师', text: '一位背着药箱的医师冲你招手：「过来，伤口不处理会烂掉的。」（全队生效）', options: [
+      { id: 'go', label: '接受治疗', sub: '全队回复 35% 生命' },
+      { id: 'leave', label: '道谢离开', sub: '什么也不发生' }] },
   ];
 })(globalThis.G = globalThis.G || {});

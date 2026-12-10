@@ -373,7 +373,7 @@
     else if (R.kind === 'npc') { title = '奇遇'; sub = '走到对方身边，按空格交谈'; }
     else if (R.kind === 'trap') { title = '陷阱躲避 · ' + G.TRAPS[R.variant].name; sub = '剩余 ' + Math.max(0, Math.ceil(R.dur - R.t)) + ' 秒 · 活到最后奖励越高，碰到机关掉血又掉钱'; }
     else if (R.kind === 'puzzle') { title = '解密 · ' + G.PUZZLES[R.variant].name; sub = '剩余 ' + Math.max(0, Math.ceil(R.dur - R.t)) + ' 秒 · ' + G.PUZZLES[R.variant].hint; }
-    else { title = '商店'; sub = '走到摊位旁，按空格交易'; }
+    else { title = '安全屋'; sub = '走到商人或奇遇对象旁边按空格；走到出口离开'; }
     ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.font = `900 ${(24 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(title, W / 2 + 1, 31);
     ctx.fillStyle = '#ffcf73'; ctx.fillText(title, W / 2, 30);
@@ -388,7 +388,7 @@
     ctx.textBaseline = 'bottom'; ctx.font = `700 ${(11 * px).toFixed(1)}px ${FONT}`;
     const labs = [];
     for (const h of S.heroes) {
-      if (!h.alive) continue;
+      if (!h.alive || (R.kind === 'safe' && !h.isLeader)) continue;      // 安全屋里队友只显示名字
       const q = V.project(h.x, 2.45, h.d);
       if (!q.ok) continue;
       labs.push({ x: q.x, y: h.isLeader ? q.y : V.project(h.x, 2.35, h.d).y - 30 * px, txt: R.kind === 'dummy' ? `命中 ${h.stat.hits} · 碎片 ${h.stat.frag}` : R.kind === 'trap' ? `存活 ${h.stat.time.toFixed(0)} 秒 · 挨打 ${h.stat.hits}` : R.kind === 'puzzle' ? `完成 ${Math.round(h.stat.prog * 100)}%` + (h.stat.loss ? ` · 失误 −${h.stat.loss}` : '') : G.CHARS[h.charId].name + (h.isLeader ? '（你）' : ''), col: h.isLeader ? '#ffffff' : G.EL[h.el].color });
@@ -406,7 +406,7 @@
     const it = G.roomInteract(S);
     if (it) {
       const q = V.project(it.x, it.h + 0.7, it.d);
-      if (q.ok) { ctx.font = `900 ${(15 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillText('空格  ' + (it.type === 'npc' ? '交谈' : '交易'), q.x + 1, q.y + 1); ctx.fillStyle = '#8feaff'; ctx.fillText('空格  ' + (it.type === 'npc' ? '交谈' : '交易'), q.x, q.y); }
+      if (q.ok) { ctx.font = `900 ${(15 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.65)'; const say = '空格  ' + (it.type === 'npc' ? '交谈' : it.type === 'exit' ? '离开' : '交易'); ctx.fillText(say, q.x + 1, q.y + 1); ctx.fillStyle = '#8feaff'; ctx.fillText(say, q.x, q.y); }
     }
     drawGains(S);
     ctx.restore();

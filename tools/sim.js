@@ -48,12 +48,33 @@ function pickItemFor(run, save, m, tier) {
   G.Run.takeItem(run, best.key, save, m);
 }
 function pickItem(run, save, tier) { for (const m of G.Run.members(run)) pickItemFor(run, save, m, tier); }
+/** 安全屋（每个房间之后都进）：常规商人每个队员各自逛；遇到奇遇 NPC 就按第一个选项处理。 */
+function safeHouse(run, save, log) {
+  const sh = G.Run.safeHouse(run);
+  log.safe = (log.safe || 0) + 1;
+  for (const st of sh.stalls) for (const m of G.Run.members(run)) {
+    const stock = G.Run.stallStock(run, st, m);
+    if (stock.type === 'regular') {
+      if (m.hp / m.hpMax < 0.6 && m.soul >= stock.potion.price) { m.soul -= stock.potion.price; G.Run.heal(run, stock.potion.heal, m); }
+      for (const o of stock.offers) if (m.soul >= o.price) { m.soul -= o.price; G.Run.takeItem(run, o.key, save, m); }
+    } else if (stock.type === 'black') {
+      for (let i = 0; i < stock.relics.length; i++) if (m.soul >= stock.relicPrices[i]) { m.soul -= stock.relicPrices[i]; G.Run.takeRelic(run, stock.relics[i].id, save, m); }
+      for (let i = 0; i < stock.items.length; i++) if (m.soul >= stock.prices[i]) { m.soul -= stock.prices[i]; G.Run.takeItem(run, stock.items[i].key, save, m); }
+      log.black = (log.black || 0) + 1;
+    } else { pickItemFor(run, save, m, 1); log.fortune = (log.fortune || 0) + 1; }
+  }
+  if (sh.npc && sh.npc !== 'black' && sh.npc !== 'fortune') {
+    const ev = G.EVENTS.find(e => e.id === sh.npc), res = G.Run.event(run, ev, ev.options[0].id, save);
+    if (res.offer) pickItem(run, save, res.offer === 'legend' ? 2 : 1);
+    log.npc = (log.npc || 0) + 1;
+  }
+}
 function playRun(save, seed, skill) {
   const run = G.Run.create(save, save.active, seed), log = { battles: 0, time: 0, timeByAct: [0, 0, 0], battlesByAct: [0, 0, 0], hurtByAct: [0, 0, 0], kills: 0 };
   pickRelic(run, save, true);                // 开局圣物（每人至少一张角色专属）
   while (!run.over) {
     const opts = G.Run.options(run), hp = run.hp / run.hpMax;
-    const node = opts.find(n => n.type === 'rest' && hp < 0.6) || opts.find(n => n.type === 'elite' && hp > 0.7) || opts.find(n => n.type === 'shop' && run.soul >= 100) || opts.find(n => n.type === 'battle') || opts[0];
+    const node = opts.find(n => n.type === 'rest' && hp < 0.6) || opts.find(n => n.type === 'elite' && hp > 0.7) || opts.find(n => n.type === 'battle') || opts[0];
     run.cur = node.id; run.layer = node.layer; run.rooms++;
     const kind = G.Run.resolve(run, node);
     const R = G.Run.reward(run, { type: kind, layer: node.layer });
@@ -77,39 +98,16 @@ function playRun(save, seed, skill) {
       pickItem(run, save, 1);
     } else if (kind === 'rest') {
       G.Run.rest(run, hp < 0.7 ? 'heal' : 'meditate', save);
-    } else if (kind === 'shop') {                // 商店房：每个摊位、每个队员各逛各的
-      for (const st of G.Run.roomStalls(run)) for (const m of G.Run.members(run)) {
-        const sh = G.Run.stallStock(run, st, m);
-        if (sh.type === 'regular') {
-          if (m.hp / m.hpMax < 0.6 && m.soul >= sh.potion.price) { m.soul -= sh.potion.price; G.Run.heal(run, sh.potion.heal, m); }
-          for (const o of sh.offers) if (m.soul >= o.price) { m.soul -= o.price; G.Run.takeItem(run, o.key, save, m); }
-          if (sh.gear && m === run && m.soul >= sh.gear.price) { m.soul -= sh.gear.price; run.drops.push(sh.gear.rar); }
-        } else if (sh.type === 'black') {
-          for (let i = 0; i < sh.relics.length; i++) if (m.soul >= sh.relicPrices[i]) { m.soul -= sh.relicPrices[i]; G.Run.takeRelic(run, sh.relics[i].id, save, m); }
-          for (let i = 0; i < sh.items.length; i++) if (m.soul >= sh.prices[i]) { m.soul -= sh.prices[i]; G.Run.takeItem(run, sh.items[i].key, save, m); }
-          log.black = (log.black || 0) + 1;
-        } else if (!st.taken || !st.taken[m.charId]) {
-          st.taken = st.taken || {}; st.taken[m.charId] = true;
-          pickItemFor(run, save, m, 1);
-          log.fortune = (log.fortune || 0) + 1;
-        }
-      }
-    } else if (kind === 'event') {
-      const ev = G.EVENTS[Math.floor(run.rnd() * G.EVENTS.length)];
-      if (run.rnd() < G.CFG.EVENT_NPC) {         // 奇遇：进房间和 NPC 对话
-        const res = G.Run.event(run, ev, ev.options[0].id, save);
-        if (res.offer) pickItem(run, save, res.offer === 'legend' ? 2 : 1);
-        log.npc = (log.npc || 0) + 1;
-      } else {                                   // 玩法房：木桩试炼 / 陷阱躲避 / 解密，全队一起玩，到点结算
-        const kind = run.rnd.weighted(G.CFG.EVENT_MIX), RS = G.roomSim(run, kind, seed + run.rooms * 31);
-        for (const o of G.roomApply(run, RS)) pickItemFor(run, save, o.m, o.tier);
-        log[kind] = (log[kind] || 0) + 1;
-        if (kind === 'dummy') { log.dummyHits = (log.dummyHits || 0) + RS.room.res.members.reduce((a, x) => a + x.hits, 0) / RS.heroes.length; log.dummyBad = (log.dummyBad || 0) + RS.room.res.members.reduce((a, x) => a + x.bad, 0) / RS.heroes.length; }
-        if (kind === 'trap') log.trapTime = (log.trapTime || 0) + RS.room.res.members.reduce((a, x) => a + x.time, 0) / RS.heroes.length;
-        if (kind === 'puzzle') log.puzProg = (log.puzProg || 0) + RS.room.res.members.reduce((a, x) => a + x.prog, 0) / RS.heroes.length;
-      }
+    } else if (kind === 'event') {               // 玩法房：木桩试炼 / 陷阱躲避 / 解密，全队一起玩，到点结算
+      const ek = run.rnd.weighted(G.CFG.EVENT_MIX), RS = G.roomSim(run, ek, seed + run.rooms * 31);
+      for (const o of G.roomApply(run, RS)) pickItemFor(run, save, o.m, o.tier);
+      log[ek] = (log[ek] || 0) + 1;
+      if (ek === 'dummy') { log.dummyHits = (log.dummyHits || 0) + RS.room.res.members.reduce((a, x) => a + x.hits, 0) / RS.heroes.length; log.dummyBad = (log.dummyBad || 0) + RS.room.res.members.reduce((a, x) => a + x.bad, 0) / RS.heroes.length; }
+      if (ek === 'trap') log.trapTime = (log.trapTime || 0) + RS.room.res.members.reduce((a, x) => a + x.time, 0) / RS.heroes.length;
+      if (ek === 'puzzle') log.puzProg = (log.puzProg || 0) + RS.room.res.members.reduce((a, x) => a + x.prog, 0) / RS.heroes.length;
     }
     G.Run.bank(run);
+    if (!run.over) safeHouse(run, save, log);    // 每个房间之后都进安全屋
   }
   return { won: run.won, act: Math.min(3, run.act + (run.won ? 0 : 1)), rooms: run.rooms, relics: run.relics.length, items: run.items.length, skills: run.skills, death: run.death || null, log };
 }
@@ -140,4 +138,4 @@ const hurtAct = [0, 1, 2].map(a => { const rs = rows.filter(r => r.log.battlesBy
 console.log(`  平均战斗 ${avg(r => r.log.battles).toFixed(1)} 场 / ${G.U.fmtTime(avg(r => r.log.time))}，各幕平均每场用时 ${perAct.join(' / ')}，各幕平均每场承受伤害 ${hurtAct.join(' / ')}`);
 console.log('  阵亡位置：', JSON.stringify(deaths));
 console.log(`  钱袋：每场战斗人均捡到 ${(rows.reduce((n, r) => n + (r.log.bags || 0), 0) / rows.reduce((n, r) => n + r.log.battles, 0)).toFixed(0)} 符石，逃生时场上还剩 ${(rows.reduce((n, r) => n + (r.log.left || 0), 0) / rows.reduce((n, r) => n + r.log.battles, 0)).toFixed(0)} 只怪`);
-console.log(`  房间：木桩试炼 ${avg(r => r.log.dummy || 0).toFixed(1)} 次（人均命中 ${avg(r => r.log.dummyHits || 0).toFixed(0)}、误伤小可爱 ${avg(r => r.log.dummyBad || 0).toFixed(1)}），奇遇 ${avg(r => r.log.npc || 0).toFixed(1)} 次，陷阱躲避 ${avg(r => r.log.trap || 0).toFixed(1)} 次（人均存活 ${avg(r => r.log.trap ? r.log.trapTime / r.log.trap : 0).toFixed(0)} 秒），解密 ${avg(r => r.log.puzzle || 0).toFixed(1)} 次（人均完成度 ${(avg(r => r.log.puzzle ? r.log.puzProg / r.log.puzzle : 0) * 100).toFixed(0)}%）；黑市 ${avg(r => r.log.black || 0).toFixed(1)} 人次，福星 ${avg(r => r.log.fortune || 0).toFixed(1)} 人次`);
+console.log(`  房间：木桩试炼 ${avg(r => r.log.dummy || 0).toFixed(1)} 次（人均命中 ${avg(r => r.log.dummyHits || 0).toFixed(0)}、误伤小可爱 ${avg(r => r.log.dummyBad || 0).toFixed(1)}），陷阱躲避 ${avg(r => r.log.trap || 0).toFixed(1)} 次（人均存活 ${avg(r => r.log.trap ? r.log.trapTime / r.log.trap : 0).toFixed(0)} 秒），解密 ${avg(r => r.log.puzzle || 0).toFixed(1)} 次（人均完成度 ${(avg(r => r.log.puzzle ? r.log.puzProg / r.log.puzzle : 0) * 100).toFixed(0)}%）；安全屋 ${avg(r => r.log.safe || 0).toFixed(1)} 次，其中奇遇 NPC ${avg(r => (r.log.npc || 0) + (r.log.black || 0) + (r.log.fortune || 0)).toFixed(1)} 次（黑市 ${avg(r => r.log.black || 0).toFixed(1)}、福星 ${avg(r => r.log.fortune || 0).toFixed(1)}、其他事件 ${avg(r => r.log.npc || 0).toFixed(1)}）`);

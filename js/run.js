@@ -1,4 +1,4 @@
-/* 深渊回廊 — 一局远征：房间树地图、房间规格、宝箱三选一、商店 / 休整 / 事件、结算。
+/* 深渊回廊 — 一局远征：房间树地图、房间规格、宝箱三选一、安全屋 / 休整 / 事件、结算。
  * 纯逻辑，不依赖 three.js 和 DOM。 */
 (function (G) {
   'use strict';
@@ -9,9 +9,7 @@
   /** 生成一幕的房间树。复刻《杀戮尖塔》：7 列 × 15 层的网格上铺 6 条互不交叉的路径，没被路径经过的房间删掉；
    *  第 1 层全是战斗、第 9 层全是宝箱、第 15 层全是休整，其余按概率随机并遵守摆放规则；顶上接首领。 */
   const MAP_W = 7, MAP_H = 15, MAP_PATHS = 6;
-  const MAP_ODDS = [['battle', 45], ['event', 22], ['elite', 16], ['rest', 12], ['shop', 5]];
-  const SHOP_MIN_LAYER = 8;         // 商店最早出现在第 8 层（f = 层号 + 1）：前 7 层还在攒钱，太早遇到也买不起
-  const SHOP_MIN_PER_ACT = 2;       // 每幕至少两家：太早的商店没钱买，太少的商店钱花不掉
+  const MAP_ODDS = [['battle', 48], ['event', 24], ['elite', 16], ['rest', 12]];      // 第十一版：没有商店房了，买东西在每个房间之后的安全屋里
   function makeMap(rnd, act) {
     const grid = [];
     for (let y = 0; y < MAP_H; y++) {
@@ -48,9 +46,8 @@
       for (let tries = 0; tries < 60 && !nd.type; tries++) {
         const t = rnd.weighted(MAP_ODDS);
         if ((t === 'elite' || t === 'rest') && f < 6) continue;                              // 精英和休整不能出现在第 6 层以下
-        if (t === 'shop' && f < SHOP_MIN_LAYER) continue;                                    // 商店不能出现在第 8 层以下
         if (t === 'rest' && f === 14) continue;                                               // 休整不能出现在第 14 层
-        if ((t === 'elite' || t === 'rest' || t === 'shop') && nd.prev.some(id => byId[id].type === t)) continue;   // 精英 / 商店 / 休整不能相连
+        if ((t === 'elite' || t === 'rest') && nd.prev.some(id => byId[id].type === t)) continue;   // 精英 / 休整不能相连
         // 一个房间分出两条路时，两边的目的地类型必须不同
         let clash = false;
         for (const pid of nd.prev) {
@@ -62,31 +59,16 @@
       }
       if (!nd.type) nd.type = 'event';
     }
-    // 每幕至少两家商店：商店被推到第 8 层以后，数量太少的话攒下的钱就花不出去——
-    // 不够就把第 8 层以后的事件 / 战斗房间补成商店（原来每幕 3 家以上，全靠前 7 层的「？？」开出来）
-    for (let have = layers.reduce((n, row) => n + row.filter(nd => nd.type === 'shop').length, 0); have < SHOP_MIN_PER_ACT; have++) {
-      const cand = [];
-      for (const row of layers) for (const nd of row) {
-        const f = nd.layer + 1;
-        if (f < SHOP_MIN_LAYER || f >= MAP_H) continue;
-        if (nd.type !== 'event' && nd.type !== 'battle') continue;
-        if (nd.prev.some(id => byId[id].type === 'shop')) continue;
-        cand.push(nd);
-      }
-      if (!cand.length) break;
-      cand[Math.floor(rnd() * cand.length)].type = 'shop';
-    }
     // 首领：第 15 层的所有房间都连到它
     const boss = { id: act + '-15-3', act, layer: MAP_H, idx: 3, n: MAP_W, type: 'boss', next: [], prev: [] };
     for (const nd of layers[MAP_H - 1]) { nd.next.push(boss.id); boss.prev.push(nd.id); }
     layers.push([boss]);
     return layers;
   }
-  /** 「？？」房间进去才知道是什么：事件、战斗、商店或宝箱。 */
+  /** 「？？」房间进去才知道是什么：事件（玩法房）、战斗或宝箱。 */
   Run.resolve = function (run, node) {
     if (node.type !== 'event') return node.type;
-    if (node.layer + 1 < SHOP_MIN_LAYER) return run.rnd.weighted([['event', 69], ['battle', 22], ['chest', 9]]);      // 前 7 层的「？？」不会开出商店
-    return run.rnd.weighted([['event', 60], ['battle', 22], ['shop', 9], ['chest', 9]]);
+    return run.rnd.weighted([['event', 69], ['battle', 22], ['chest', 9]]);
   };
   Run.node = function (run, id) {
     for (const act of run.map) for (const row of act) for (const nd of row) if (nd.id === id) return nd;
@@ -263,21 +245,23 @@
         return { text: '铁匠三两下把「' + G.RELIC.sets[r.set].name + '」的' + G.RELIC.slots.find(s => s[0] === r.slot)[1] + '强化了 ' + n + ' 级，又给每人 60 符石。' };
       }
       case 'traveler': run.jade += 80; return { text: '旅人留下一袋魂石（+80）和一包杂物。', offer: 'normal' };
+      case 'healer': heal(CFG.SAFE_HEAL); return { text: '医师给全队包扎了伤口：回复 ' + Math.round(CFG.SAFE_HEAL * 100) + '% 生命。' };
     }
     return { text: '' };
   };
 
-  // ---------------------------------------------------------------- 商店房：摊位
-  /** 这间商店房里有哪些摊位：常规商人必出；第二个常规摊位、黑市、福星按概率出现。 */
-  Run.roomStalls = function (run) {
-    const stalls = [{ type: 'regular' }];
-    if (run.rnd() < CFG.STALL_SECOND) stalls.push({ type: 'regular', gear: true, rar: rollRarity(run.rnd, [0, 60, 32, 8]) });
-    const r = run.rnd();
-    if (r < CFG.STALL_BLACK) stalls.push({ type: 'black' });
-    else if (r < CFG.STALL_BLACK + CFG.STALL_FORTUNE) stalls.push({ type: 'fortune' });
-    return stalls;
+  // ---------------------------------------------------------------- 安全屋：商人与奇遇
+  /** 安全屋里有什么：常规商人必出；奇遇 NPC 每章固定出现 CFG.SAFE_NPC_PER_ACT 次。
+   *  每次进安全屋按「这一章还差几次 / 还剩几次安全屋」的概率掷骰，章末刚好用完（不会多也不会少）。
+   *  奇遇 NPC：黑市 / 福星是摊位，其余是站着说话的事件 NPC（医师、赌局、祭坛、迷途、铁匠、旅人）。 */
+  Run.safeHouse = function (run) {
+    const left = MAP_H - 1 - run.layer;                 // 这一章还要进几次安全屋（含这一次）：剩下的层 + 首领
+    const s = run.safe && run.safe.act === run.act ? run.safe : (run.safe = { act: run.act, left: CFG.SAFE_NPC_PER_ACT });
+    let npc = null;
+    if (s.left > 0 && run.rnd() < s.left / left) { s.left--; npc = run.rnd.weighted(CFG.SAFE_NPC_MIX); }
+    return { stalls: [{ type: 'regular' }].concat(npc === 'black' || npc === 'fortune' ? [{ type: npc }] : []), npc };
   };
-  /** 某个摊位对某名队员的货架。常规：遗物三选一 + 药剂（第二个摊位还卖装备）；黑市：异变遗物 + 异变圣物；福星：三选一的免费赠礼。 */
+  /** 某个摊位对某名队员的货架。常规：遗物三选一 + 药剂；黑市：异变遗物 + 异变圣物；福星：三选一的免费赠礼。 */
   Run.stallStock = function (run, stall, m) {
     const price = [50, 80, 110];
     if (stall.type === 'black') {
@@ -287,6 +271,6 @@
       return { type: 'black', items, relics, prices: [150, 220, 300], relicPrices: [260, 340, 420] };
     }
     if (stall.type === 'fortune') return { type: 'fortune', gifts: [{ kind: 'item', label: '一件遗物', sub: '普通品质三选一' }, { kind: 'soul', label: '80 符石', sub: '局内货币' }, { kind: 'heal', label: '回复 30% 生命', sub: '' }], taken: !!stall.taken && stall.taken[m.charId] };
-    return { type: 'regular', offers: Run.offerItems(run, 1, m).map((o, i) => ({ item: o.item, key: o.key, rar: o.rar, price: price[i] })), potion: { price: 40, heal: 0.35 }, gear: stall.gear ? { rar: stall.rar, price: 90 } : null };
+    return { type: 'regular', offers: Run.offerItems(run, 1, m).map((o, i) => ({ item: o.item, key: o.key, rar: o.rar, price: price[i] })), potion: { price: 40, heal: 0.35 } };
   };
 })(globalThis.G = globalThis.G || {});

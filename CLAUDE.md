@@ -66,12 +66,19 @@
 - 画面上的东西都是 `R.props` 里的道具（`pbase` 底板、`ptile`、`ppad`、`pblock`、`pcard`、`pmirror`、`pemitter`、`pcrystal`、`pbeam`、`plamp`），模型和状态同步在 `view.js` 的 `ROOM_BUILD` / `ROOM_SYNC`；牌面花色和空格提示画在 `numbers.js` 的 `drawRoom`
 - 数值在 `CFG.PUZ_*`。改完跑 `node tools/puzzletest.js`
 
-## 事件房 / 商店房
+## 事件房 / 安全屋
 
-- 房间复用战斗状态：`spec.type === 'room'`、`S.room`（`kind: 'dummy' | 'npc' | 'shop'`、`props[]`、`tick`），没有敌人，`G.step` 里不刷怪、不判清场。玩法逻辑在 `minigame.js`，模型在 `view.js` 的 `ROOM_BUILD` / `syncRoom`，叠加层在 `numbers.js` 的 `drawRoom`
-- 房间里的界面（商店、对话、结算、三选一）是盖在房间上的面板：`main.js` 的 `go()` 开头那个分支，`roomPanel` 有值时房间不推进；`go('map')` 才离开房间并作废 `S`
+- 房间复用战斗状态：`spec.type === 'room'`、`S.room`（`kind: 'dummy' | 'trap' | 'puzzle' | 'safe'`、`props[]`、`tick`），没有敌人，`G.step` 里不刷怪、不判清场。玩法逻辑在 `minigame.js`，模型在 `view.js` 的 `ROOM_BUILD` / `syncRoom`，叠加层在 `numbers.js` 的 `drawRoom`
+- 房间里的界面（货架、对话、结算、三选一）是盖在房间上的面板：`main.js` 的 `go()` 开头那个分支，`roomPanel` 有值时房间不推进；安全屋从出口离开才 `go('map')`，其他房间结束后 `toMap()` 先进安全屋
 - 限时玩法到点后 `S.room.over = true` → `main.js` 的 `roomDone()` → `G.roomApply` 把收益写回这一局 → `roomsum` 结算面板。给 `G.roomApply` 返回的奖励带 `type: 'item'`，否则会被当成圣物三选一
-- 数值在 `data.js` 的 `CFG.DUMMY_*` / `DECOY_*` / `EVENT_NPC` / `STALL_*`
+- 数值在 `data.js` 的 `CFG.DUMMY_*` / `DECOY_*` / `TRAP_*` / `PUZ_*` / `SAFE_*`
+
+## 安全屋（第十一版）
+
+- 每个房间之后都进一次：`main.js` 的 `enter()` 置 `pendingSafe = true`，房间和它的奖励挑完后 `toMap()` → `enterSafe()`；在安全屋里从出口（`R.exit`）离开才 `go('map')`
+- 里面有什么由 `Run.safeHouse(run)` 决定：常规商人必出；奇遇 NPC 按章节预算出现（`CFG.SAFE_NPC_PER_ACT`，每次按「这一章还差几次 / 还剩几次安全屋」掷骰，章末刚好用完）。黑市 / 福星是摊位（走 `shop` 面板），其余是事件 NPC（走 `event` 面板，`Run.event`）
+- 奇遇 NPC 给的三选一挑完后回到安全屋（`backToRoom`），不是直接回地图；每位 NPC 每次进安全屋只招呼一次（`S.room.npcDone`）
+- 地图上没有商店房了：`MAP_ODDS` 和 `Run.resolve` 里都没有 `shop`，商人也不再卖装备
 - 玩家可见的文案不要写回星铁的叫法（见下方「用语」）
 
 ## 飘字与镜头抖动
@@ -108,7 +115,7 @@
    - 开局进第一间后先看 `G.debug.S.spec`：深度应为 0、等级 12、只刷骷髅兵。不是的话就是流程出了问题（无头模拟发现不了 `main.js` 的流程 bug）
    - 测按住预览：先用 `G.debug.spawn(类型, x, 距离)` 摆好怪物，再派发 `keydown`（或右键 `mousedown`），等几百毫秒后 `G.debug.freeze(true)` 再截图——不定格的话截图前后画面会变
    - 测队伍：控制台里 `G.Meta.save.team = ['rin','jin','lan']` 再 `G.debug.act('start')`；或者 `TEAM=1 node tools/sim.js 6 17 0.5` 跑四人队
-   - 测房间：`G.debug.room('dummy')` 木桩试炼（`G.debug.auto(true)` 后 `G.debug.ff(40)` 直接到结算）、`G.debug.room('npc')` 奇遇、`G.debug.room('shop', { stalls: [{ type: 'regular' }, { type: 'black' }, { type: 'fortune' }] })` 商店；走到 NPC / 摊位旁按空格互动
+   - 测房间：`G.debug.room('dummy')` 木桩试炼（`G.debug.auto(true)` 后 `G.debug.ff(40)` 直接到结算）、`G.debug.room('safe')` 安全屋（`{ npc: 'healer' }`、`{ stalls: [{ type: 'black' }] }`）；走到 NPC / 摊位 / 出口旁按空格互动
    - 整局回归：`tools/regress.sh`（驱动脚本 `tools/drive.js` 认得所有界面，遇到不认识的界面就停；跑的时候不要用浏览器做别的事）
    - 测怪物机制：主菜单进「波次模拟」，切到「自定义」勾几只怪，点「开打这一波」；或者在控制台用 `G.debug.act('wave', 'tab:custom')`、`G.debug.act('wavec', 'sk_mage:1')`、`G.debug.act('wavestart')`
    - `tools/ab.sh` 的 `reload` 会先强制重新校验所有脚本再刷新：浏览器按「上次修改时间的 10%」缓存脚本，刚改完就刷新可能还在用旧版

@@ -15,8 +15,9 @@
   function closeConfirm() { confirming = false; confirmCb = null; UI.confirmClose(); }
   let waveRun = false;            // 这一局是「波次模拟」开的：打完直接回模拟界面，不发奖励、不动存档
   let offers = [], advanceAfter = false;      // 排队等玩家挑选的强化（每个队员各有一份）；全部选完后是否推进到下一幕
-  let roomPanel = null;                      // 事件房 / 商店房里打开着的面板（商店、对话、结算、三选一）：打开时房间不推进
+  let roomPanel = null;                      // 事件房 / 安全屋里打开着的面板（货架、对话、结算、三选一）：打开时房间不推进
   let backToShop = false, shopBack = null;     // 福星送的那件遗物挑完后回到商店面板（shopBack 记着当时的摊位）
+  let pendingSafe = false, backToRoom = false;      // 刚打完一间房：回地图前先去安全屋 / 奇遇给的三选一挑完后回到安全屋
   const aim = { x: window.innerWidth / 2, y: window.innerHeight / 2, nx: 0, ny: 0 };
   const inp = { aim: null, move: { x: 0, d: 0 }, fire: false, alt: false, skills: [], ult: false, hold: {}, release: [] };   // aim：准星指着的地面点；move：WASD 的移动方向；hold：按住的技能键；release：刚松开的技能键
   const keys = {};              // 当前按着的移动键
@@ -72,6 +73,7 @@
   function enter(node) {
     if (!run || !node || !Run.options(run).some(n => n.id === node.id)) return;
     run.cur = node.id; run.layer = node.layer; run.rooms++; run.path.push(node.id);
+    pendingSafe = true;                           // 这一间打完先进安全屋，再回地图选下一间
     const kind = Run.resolve(run, node);            // 「？？」房间进去才知道是什么
     const R = Run.reward(run, { type: kind, layer: node.layer });
     switch (kind) {
@@ -82,12 +84,11 @@
         go('battle');
         break;
       case 'chest': gain(R); queueItems(1, { R, got: Run.bank(run) }); break;
-      case 'shop': S = G.createRoom(run, 'shop', { seed: seed + run.rooms * 31, act: run.act, stalls: Run.roomStalls(run) }); enterRoom('商店'); break;
       case 'rest': go('rest', { text: '' }); break;
-      case 'event': {
-        const ev = G.EVENTS[Math.floor(run.rnd() * G.EVENTS.length)], kind = run.rnd() < CFG.EVENT_NPC ? 'npc' : run.rnd.weighted(CFG.EVENT_MIX);
-        S = G.createRoom(run, kind, { seed: seed + run.rooms * 31, act: run.act, ev });
-        enterRoom(kind === 'npc' ? '奇遇' : kind === 'trap' ? '陷阱躲避' : kind === 'puzzle' ? '解密' : '木桩试炼');
+      case 'event': {                               // 第十一版：事件房只有玩法房；文字奇遇和商人都在安全屋里
+        const kind = run.rnd.weighted(CFG.EVENT_MIX);
+        S = G.createRoom(run, kind, { seed: seed + run.rooms * 31, act: run.act });
+        enterRoom(kind === 'trap' ? '陷阱躲避' : kind === 'puzzle' ? '解密' : '木桩试炼');
         break;
       }
     }
@@ -107,22 +108,40 @@
     UI.hudInit(S, '波次模拟');
     go('battle');
   }
-  // ---------------------------------------------------------------- 事件房 / 商店房
+  // ---------------------------------------------------------------- 事件房 / 安全屋
   function enterRoom(label) {
     hits = []; bolts = []; clock = 0; stopLeft = 0; endT = 0; paused = false; roomPanel = null;
     UI.hudInit(S, label);
     go('room');
   }
-  /** 队长在房间里按空格：和身边的 NPC 交谈 / 打开摊位的货架。 */
+  /** 队长在房间里按空格：打开摊位的货架 / 和奇遇 NPC 交谈 / 从出口离开安全屋。 */
   function roomInteract() {
     if (S.room.kind === 'puzzle') { G.PUZZLES.use(S); return; }      // 解密：对身边的牌 / 镜子用一下
     const q = G.roomInteract(S);
     if (!q) return;
-    if (q.type === 'npc') go('event', { ev: S.room.ev, text: '' });
-    else go('shop', { shop: Run.stallStock(run, S.room.stalls[q.stall], run), text: '', m: 0, stall: q.stall });
+    if (q.type === 'exit') { endRoom(); return; }
+    if (q.type === 'npc') {
+      if (S.room.npcDone) { UI.toast('对方已经忙完了'); return; }     // 每次进安全屋，一位奇遇对象只招呼一次
+      go('event', { ev: S.room.ev, text: '' }); return;
+    }
+    go('shop', { shop: Run.stallStock(run, S.room.stalls[q.stall], run), text: '', m: 0, stall: q.stall });
   }
-  /** 房间结束（倒计时到、或玩家选择离开）。 */
-  function endRoom() { if (S && S.room) S.room.over = true; S = null; roomPanel = null; go('map'); }
+  /** 房间结束（倒计时到、或玩家选择离开）：安全屋直接回地图，其他房间先进安全屋。 */
+  function endRoom() {
+    const safe = !!(S && S.room && S.room.kind === 'safe');
+    if (S && S.room) S.room.over = true;
+    S = null; roomPanel = null;
+    if (safe) go('map'); else toMap();
+  }
+  /** 安全屋：每个房间之后的中转站。常规商人必出，奇遇 NPC 按章节预算出现。 */
+  function enterSafe() {
+    pendingSafe = false;
+    const sh = Run.safeHouse(run);
+    S = G.createRoom(run, 'safe', { seed: seed + run.rooms * 31 + 7, act: run.act, stalls: sh.stalls, npc: sh.npc });
+    enterRoom('安全屋');
+  }
+  /** 回地图。中间夹着安全屋：每打完一间房先进一次。 */
+  function toMap() { if (pendingSafe && run && !run.over) enterSafe(); else go('map'); }
   /** 限时玩法到时间：把结果写回这一局（符石、金币、生命、碎片换来的三选一），弹出结算。 */
   function roomDone() {
     offers = G.roomApply(run, S);
@@ -131,7 +150,13 @@
   /** 下一份等着挑选的强化：遗物三选一或圣物三选一。队伍里每个人各有一份，由玩家替每个人挑。 */
   function nextOffer() {
     const q = offers.shift();
-    if (!q) { if (backToShop) { backToShop = false; go('shop', shopBack); shopBack = null; return; } if (advanceAfter) { advanceAfter = false; Run.advance(run); } if (run.won) endRun(true); else go('map'); return; }
+    if (!q) {
+      if (backToShop) { backToShop = false; go('shop', shopBack); shopBack = null; return; }
+      if (backToRoom) { backToRoom = false; go('room'); return; }             // 奇遇给的三选一挑完了：回到安全屋继续逛
+      if (advanceAfter) { advanceAfter = false; Run.advance(run); }
+      if (run.won) endRun(true); else toMap();
+      return;
+    }
     const name = G.CHARS[q.m.charId].name;
     if (q.type === 'item') { const ex = { boss: !!q.boss }; if (q.R) { ex.R = q.R; ex.got = q.got; } chest(q.m, q.tier, ex); }
     else go('relicpick', { title: (q.first ? '开局圣物 · ' : '首领圣物 · ') + name, offers: Run.offerRelics(run, q.first, q.m), m: q.m });
@@ -239,7 +264,7 @@
       case 'selskill': UI.select('skill', arg); go('chars'); break;
       case 'selmonster': UI.select('monster', arg); go('codex'); break;
       case 'skip': nextOffer(); break;
-      // 商店：每个队员有自己的符石和货架，上面的页签切换「给谁买」。房间里的摊位（ctx.stall）按摊位类型走不同货架。
+      // 安全屋的摊位：每个队员有自己的符石和货架，上面的页签切换「给谁买」。摊位（ctx.stall）按类型走不同货架。
       case 'shopm': { const i = +arg; go('shop', { shop: Run.stallStock(run, S.room.stalls[ctx.stall], Run.member(run, i)), text: '', m: i, stall: ctx.stall }); break; }
       case 'buy': {
         const m = Run.member(run, ctx.m || 0), sh = ctx.shop, black = sh.type === 'black', list = black ? sh.items : sh.offers, o = list[+arg], price = black ? sh.prices[+arg] : o && o.price;
@@ -248,11 +273,8 @@
       }
       case 'buypotion': { const m = Run.member(run, ctx.m || 0); if (m.soul >= ctx.shop.potion.price) { m.soul -= ctx.shop.potion.price; Run.heal(run, ctx.shop.potion.heal, m); ctx.text = G.CHARS[m.charId].name + '回复了 35% 生命。'; } else UI.toast('符石不够'); go('shop'); break; }
       case 'buyrelic': {
-        const m = Run.member(run, ctx.m || 0), sh = ctx.shop;
-        if (sh.type === 'black') {                       // 黑市：买异变圣物
-          const r = sh.relics[+arg], price = sh.relicPrices[+arg];
-          if (r && m.soul >= price) { m.soul -= price; Run.takeRelic(run, r.id, s, m); sh.relics.splice(+arg, 1); ctx.text = '给' + G.CHARS[m.charId].name + '买下了「' + r.name + '」。'; } else UI.toast('符石不够');
-        } else if (sh.gear && m.soul >= sh.gear.price) { m.soul -= sh.gear.price; run.drops.push(sh.gear.rar); const got = Run.bank(run); ctx.text = '买下了装备：' + (got[0] ? G.RELIC.sets[got[0].set].name : ''); sh.gear = null; } else UI.toast('符石不够');
+        const m = Run.member(run, ctx.m || 0), sh = ctx.shop, r = sh.relics[+arg], price = sh.relicPrices[+arg];      // 黑市：买异变圣物
+        if (r && m.soul >= price) { m.soul -= price; Run.takeRelic(run, r.id, s, m); sh.relics.splice(+arg, 1); ctx.text = '给' + G.CHARS[m.charId].name + '买下了「' + r.name + '」。'; } else UI.toast('符石不够');
         go('shop'); break;
       }
       case 'gift': {                                      // 福星：每人每次进店可以免费拿一份赠礼
@@ -266,11 +288,12 @@
       }
       case 'roomdone': if (offers.length) nextOffer(); else endRoom(); break;
       case 'leaveroom': endRoom(); break;
-      case 'leave': if (mode === 'room') { if (roomPanel === 'shop') go('room'); else endRoom(); } else if (offers.length) nextOffer(); else go('map'); break;
+      case 'leave': if (mode === 'room') go('room'); else if (offers.length) nextOffer(); else toMap(); break;      // 房间里：关掉面板回到房间（安全屋从出口离开）
       case 'rest': ctx.text = Run.rest(run, arg, s); go('rest'); break;
       case 'eventopt': {
         const res = Run.event(run, ctx.ev, arg, s);
-        if (res.offer) queueItems(res.offer === 'legend' ? 2 : 1);
+        if (S && S.room) S.room.npcDone = true;
+        if (res.offer) { backToRoom = true; queueItems(res.offer === 'legend' ? 2 : 1); }
         else { ctx.text = res.text; go('event'); }
         break;
       }
@@ -488,10 +511,10 @@
     spawn(type, x, d) { return S ? G.spawn(S, type, { x, d }) : null; },
     /** 决策层：每个队员当前想干什么、四个候选各多少分。 */
     ai() { return S ? S.heroes.map(h => ({ char: h.charId, mode: (h.intent || {}).mode, scores: G.AI.scores(S, h) })) : null; },
-    /** 直接开一个房间（测试用）：'dummy' 木桩试炼 | 'trap' 陷阱躲避（可传 { variant }）| 'puzzle' 解密 | 'npc' 奇遇 | 'shop' 商店。 */
+    /** 直接开一个房间（测试用）：'dummy' 木桩试炼 | 'trap' 陷阱躲避（可传 { variant }）| 'puzzle' 解密 | 'safe' 安全屋（可传 { npc: 'healer' }、{ stalls: [{ type: 'black' }] }）。 */
     room(kind, opt) {
       if (!run) return 'no run';
-      S = G.createRoom(run, kind, Object.assign({ seed: 99, act: run.act, ev: G.EVENTS[0], stalls: Run.roomStalls(run) }, opt || {}));
+      S = G.createRoom(run, kind, Object.assign({ seed: 99, act: run.act, stalls: [{ type: 'regular' }], npc: 'healer' }, opt || {}));
       enterRoom('测试房间'); return kind;
     },
     aim(x, y) { setAim({ clientX: x, clientY: y }); },

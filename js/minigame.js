@@ -1,4 +1,4 @@
-/* 深渊回廊 — 房间玩法：事件房（木桩试炼 / NPC 奇遇）和商店房。纯逻辑，不依赖 three.js 和 DOM。
+/* 深渊回廊 — 房间玩法：事件房（木桩试炼 / 陷阱躲避 / 解密）和安全屋。纯逻辑，不依赖 three.js 和 DOM。
  * 房间复用战斗状态（成员、子弹、输入），只是没有敌人：S.room 描述这个房间里有什么、怎么结算。 */
 (function (G) {
   'use strict';
@@ -12,14 +12,14 @@
   }
   function gain(S, x, y, d, text, color) { S.fx.push({ type: 'gain', x, y, d, text, color }); }
 
-  /** 开一个房间。kind: 'dummy' 木桩试炼 | 'trap' 陷阱躲避 | 'puzzle' 解密 | 'npc' 奇遇 | 'shop' 商店。opt: { seed, act, ev, stalls, variant }。 */
+  /** 开一个房间。kind: 'dummy' 木桩试炼 | 'trap' 陷阱躲避 | 'puzzle' 解密 | 'safe' 安全屋。opt: { seed, act, variant, stalls, npc }。 */
   G.createRoom = function (run, kind, opt) {
     opt = opt || {};
     const seed = opt.seed || 1;
     const S = G.createBattle(run, { type: 'room', level: 1, depth: 0, count: 0, interval: 1, cap: 0 }, seed);
     const R = { kind, t: 0, dur: 0, over: false, props: [], res: null, act: opt.act || 0, rnd: U.rng(seed * 7 + 3) };
     S.room = R;
-    G.Run.members(run).forEach((m, i) => { S.heroes[i].hp = m.hp; });      // 异变·贪婪的「进战斗房掉血」不算在事件房 / 商店房头上
+    G.Run.members(run).forEach((m, i) => { S.heroes[i].hp = m.hp; });      // 异变·贪婪的「进战斗房掉血」不算在事件房 / 安全屋头上
     for (const h of S.heroes) {
       h.stat = { hits: 0, pts: 0, gold: 0, soul: 0, frag: 0, bad: 0, hpLoss: 0, time: 0, pend: 0, fltT: -1 };
       if (!h.isLeader) h.ai = roomAI;                  // AI 队友在房间里也自己玩
@@ -36,21 +36,21 @@
     } else if (kind === 'puzzle') {
       R.variant = opt.variant || G.PUZZLES.pick(R); R.dur = CFG.PUZ_TIME; R.tick = G.PUZZLES.tick;
       G.PUZZLES.start(S);
-    } else if (kind === 'npc') {
-      R.ev = opt.ev; R.npc = prop(R, 'npc', 0, 14, 0.7, { ev: opt.ev.id });
-    } else if (kind === 'shop') {
-      R.stalls = opt.stalls;
-      R.stalls.forEach((st, i) => { st.i = i; st.x = (i - (R.stalls.length - 1) / 2) * 9; st.d = 17; st.taken = {}; prop(R, 'stall', st.x, st.d, 1.6, { stall: i, kind: st.type }); });
+    } else if (kind === 'safe') {                      // 安全屋：左边常规商人，右边奇遇对象（黑市 / 福星是摊位，其余是 NPC），正前方是出口
+      R.stalls = opt.stalls; R.npcDone = false;
+      R.stalls.forEach((st, i) => { st.i = i; st.x = i ? 7 : -7; st.d = 16; st.taken = {}; prop(R, 'stall', st.x, st.d, 1.6, { stall: i, kind: st.type }); });
+      if (opt.npc) { R.ev = G.EVENTS.find(e => e.id === opt.npc); R.npc = prop(R, 'npc', 7, 13.5, 0.7, { ev: opt.npc }); }
+      R.exit = prop(R, 'exit', 0, 19, 1.3);
     }
     return S;
   };
 
-  /** 队长身边可以互动的东西（奇遇的 NPC、商店的摊位）：3 米内最近的一个，没有返回 null。 */
+  /** 队长身边可以互动的东西（摊位、奇遇 NPC、出口）：3 米内最近的一个，没有返回 null。 */
   G.roomInteract = function (S) {
     const R = S.room, p = S.p;
     if (!R || R.over) return null;
     let best = null, bd = 3.2;
-    for (const q of R.props) { if (q.type !== 'npc' && q.type !== 'stall') continue; const dd = Math.hypot(q.x - p.x, q.d - p.d); if (dd < bd) { bd = dd; best = q; } }
+    for (const q of R.props) { if (q.type !== 'npc' && q.type !== 'stall' && q.type !== 'exit') continue; const dd = Math.hypot(q.x - p.x, q.d - p.d); if (dd < bd) { bd = dd; best = q; } }
     return best;
   };
 

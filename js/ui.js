@@ -448,7 +448,7 @@
       <p class="lede">圣物决定本局的流派：拿到后对应技能解锁并 +1 级，并获得传说级的机制强化。每个圣物一局只能拿一次。</p>
       <div class="cards">${cards}</div>${d.offers.length ? '' : '<div class="row"><button class="btn" data-act="skiprelic">继续</button></div>'}</div></section>`;
   }
-  /** 房间里的摊位：常规商人（遗物 + 药剂 / 装备）、黑市（异变遗物 + 异变圣物）、福星（免费赠礼）。 */
+  /** 安全屋里的摊位：常规商人（遗物 + 药剂）、黑市（异变遗物 + 异变圣物）、福星（免费赠礼）。 */
   function roomshop(d) {
     const run = d.run, sh = d.shop, mi = d.m || 0, m = Run.member(run, mi), mems = Run.members(run), nm = CHARS[m.charId].name;
     const names = { regular: '常规商人', black: '黑市商人', fortune: '福星商人' };
@@ -457,7 +457,7 @@
     if (sh.type === 'regular') {
       body = `<div class="cards">${sh.offers.map((o, i) => itemCard(o, m, 'buy', i, `<div class="price ${m.soul >= o.price ? '' : 'off'}">${o.price} 符石</div>`)).join('') || '<div class="empty">这个货架卖空了。</div>'}</div>
         <div class="row"><button class="btn ghost ${m.soul >= sh.potion.price ? '' : 'off'}" data-act="buypotion">${nm}回复 35% 生命<kbd>${sh.potion.price} 符石</kbd></button>
-        ${sh.gear ? `<button class="btn ghost ${m.soul >= sh.gear.price ? '' : 'off'}" data-act="buyrelic">${RELIC.rar[sh.gear.rar].name}装备<kbd>${sh.gear.price} 符石</kbd></button>` : ''}</div>`;
+        </div>`;
     } else if (sh.type === 'black') {
       const rel = sh.relics.map((r, i) => `<button class="card r4 mut" data-act="buyrelic" data-arg="${i}"><div class="card-top"><i class="ico">${G.icon('relic', r.id, { charId: m.charId })}</i><div><div class="rar">异变圣物</div><b>${esc(r.name)}</b></div></div><p>${esc(G.withKeys(m.charId, r.desc, Meta.save))}</p><div class="price ${m.soul >= sh.relicPrices[i] ? '' : 'off'}">${sh.relicPrices[i]} 符石</div></button>`).join('');
       body = `<p class="lede">黑市的东西来路不明：效果比常规道具强得多，但都带着代价。</p>
@@ -467,7 +467,7 @@
       body = sh.taken ? '<div class="empty">这位福星已经送过你东西了。</div>' : `<p class="lede">福星笑眯眯地摆出三样东西：「挑一个吧，不要钱。」</p><div class="cards">${sh.gifts.map((g, i) => `<button class="card" data-act="gift" data-arg="${i}"><div class="gift"><b>${esc(g.label)}</b><span>${esc(g.sub)}</span></div></button>`).join('')}</div>`;
     }
     return `<section class="screen"><div class="panel wide">${head(names[sh.type] + ' · ' + nm, true)}<div class="run-bar"><span>生命 <b>${Math.ceil(m.hp)} / ${m.hpMax}</b></span><span>符石 <b>${m.soul}</b></span></div>${tabs}${body}
-      <div class="row"><button class="btn ghost" data-act="leave">回到房间</button><button class="btn" data-act="leaveroom">离开商店</button></div>${d.text ? `<div class="result-text">${esc(d.text)}</div>` : ''}</div></section>`;
+      <div class="row"><button class="btn ghost" data-act="leave">回到房间</button><button class="btn" data-act="leaveroom">离开安全屋</button></div>${d.text ? `<div class="result-text">${esc(d.text)}</div>` : ''}</div></section>`;
   }
   /** 木桩试炼结算：每个人的命中、金币、符石、碎片和损失。 */
   function roomsum(d) {
@@ -492,7 +492,7 @@
       <table class="codex-table"><tr>${CH.map(h => `<th>${h}</th>`).join('')}</tr>${rows}</table>
       <div class="row"><button class="btn" data-act="roomdone">继续</button></div></div></section>`;
   }
-  function shop(d) { return roomshop(d); }      // 商店只以房间摊位的形式出现
+  function shop(d) { return roomshop(d); }      // 货架只以安全屋摊位的形式出现
   function rest(d) {
     return `<section class="screen"><div class="panel">${head('休整', true)}${runStatus(d.run)}<p class="lede">火堆还旺着。歇一会儿，或者静下心来想一想。</p>
       <div class="row"><button class="btn ${d.text ? 'off' : ''}" data-act="rest" data-arg="heal">休整<kbd>回复 40% 生命</kbd></button><button class="btn ghost ${d.text ? 'off' : ''}" data-act="rest" data-arg="meditate">冥想<kbd>获得一个通用强化</kbd></button></div>

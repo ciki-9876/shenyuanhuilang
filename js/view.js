@@ -202,7 +202,7 @@
   // ---------------------------------------------------------------- 房间里的东西：木桩、小可爱、NPC、商人摊位
   const roomViews = new Map();
   let roomOf = null;
-  const NPC_COLOR = { gamble: 0x5a2a6a, altar: 0x6a6a2a, lost: 0x4a5a6a, smith: 0x6a3a2a, traveler: 0x2a5a3a };
+  const NPC_COLOR = { gamble: 0x5a2a6a, altar: 0x6a6a2a, lost: 0x4a5a6a, smith: 0x6a3a2a, traveler: 0x2a5a3a, healer: 0x2a6a6a };
   const STALL_LOOK = { regular: { awn: 0x3a7a4a, cloak: 0x4a3a2a, glow: 0xffd76a }, black: { awn: 0x2a1038, cloak: 0x140a1c, glow: 0xff3b6b }, fortune: { awn: 0xd9a52a, cloak: 0x8a6a2a, glow: 0xffffff } };
   const ROOM_BUILD = {
     dummy(g, m) {                                   // 木桩：立柱 + 稻草身体 + 靶心
@@ -253,6 +253,11 @@
     },
     fog(g, m, q) { const d = M(geo.disc, TB(0x5fd35a, { transparent: true, opacity: 0.3, depthWrite: false }), 0, 0.05, 0, q.r); d.rotation.x = -Math.PI / 2; g.add(d); g.userData.disc = d; },      // 毒雾：半透明圆盘
     laser(g) { const b = M(geo.box, TB(0xff4a4a, { transparent: true, opacity: 0.5, depthWrite: false }), 0, 0.9, 0, 1, 1, 1); g.add(b); g.userData.beam = b; },      // 激光柱：一根光束
+    exit(g) {                                       // 安全屋的出口：一道门框 + 发光的门
+      for (const s of [-1, 1]) g.add(M(geo.box, TM(0x4a4038), s * 1.3, 1.5, 0, 0.4, 3.0, 0.4));
+      g.add(M(geo.box, TM(0x4a4038), 0, 3.1, 0, 3.2, 0.4, 0.5));
+      const p = M(geo.box, TB(0x4fd6c8, { transparent: true, opacity: 0.5, depthWrite: false }), 0, 1.5, 0, 2.2, 2.8, 0.08); g.add(p); g.userData.glow = p;
+    },
     // ---- 解密（第十版批 3）：解题台上的东西
     pbase(g, m, q) {                                // 底板：比地面深的一块地 + 金色边框
       g.add(M(geo.box, TM(0x1d1a28), 0, 0.02, 0, q.w + 0.5, 0.04, q.h + 0.5));
@@ -301,6 +306,7 @@
       v.position.set(q.x, 0, -q.d); v.rotation.y = q.horiz ? 0 : Math.PI / 2;
       b.scale.set(L, fire ? 1.1 : 0.12, fire ? 0.9 : 0.1); b.material.opacity = fire ? 0.85 : 0.25 + 0.25 * Math.sin(time * 22); b.material.color.setHex(fire ? 0xfff0e0 : 0xff4a4a);
     },
+    exit(v, q, time) { v.position.set(q.x, 0, -q.d); v.userData.glow.material.opacity = 0.4 + 0.15 * Math.sin(time * 3); },
     // ---- 解密（第十版批 3）
     pbase(v, q) { v.position.set(q.x, 0, -q.d); },
     ptile(v, q) { v.position.set(q.x, 0, -q.d); const t = v.userData.tile; if (q.bad) t.material.emissive.setRGB(0.9, 0.1, 0.1); else t.material.emissive.setRGB(0.55 * q.lit, 0.4 * q.lit, 1.0 * q.lit); },
