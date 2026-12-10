@@ -152,6 +152,17 @@ Three.js（r187）+ 原生 JS，无构建步骤；模型、贴图、音效全部
 - 毒雾 + 激光柱：4 摊轮流冒出的毒雾（站在里面每秒掉 6% 生命），加上先出细线预警再亮的激光束。
 - AI 队友自己躲，每人按自己的存活时长结算。
 
+**解密（5 种）**
+
+- 规则：每人一个自己的解题台，全队同时各解各的，45 秒到点或全员解完就结算。走到格子上触发；翻牌和转镜子是走到旁边按空格。
+- 结算：每人按自己的完成度算。完成度 × 100 符石（每深入一幕 +60%）+ 保底 20，失误扣掉这一间攒下的符石；碎片 = 完成度 × 8，攒到 4 / 8 片给一次普通 / 精英品质三选一。
+- 符文踏板：看符文亮起的顺序，按同样的顺序踩上去；一共三轮，每轮多亮一块。
+- 推石归位：把三块石块推进金色的圈里；推进死角会退回原位并扣符石。
+- 翻牌配对：12 张牌 6 对，走到牌旁边按空格翻开，两张一样就配成一对。
+- 折光引线：走到镜子旁边按空格转动它，让光束一路照到水晶。
+- 点灯锁阵：踩一盏灯，它和上下左右四盏都会明暗翻转；把九盏全点亮。
+- AI 队友自己解（每个谜题一套解法，会愣一下再动）。
+
 **商店房**
 
 - **常规商人**（每间必有，40% 概率有第二个）：卖 3 件遗物和回复 35% 生命的药剂；第二个摊位还卖一件装备。
@@ -257,6 +268,7 @@ js/logic.js             战斗逻辑：敌人、韧性 / 破韧、持续伤害�
 js/minigame.js         事件房 / 商店房的玩法：木桩试炼、奇遇、摊位、房间里的 AI、结算
 js/ai.js               队友的决策层：四个候选打分，交给 Yuka 的 Think 仲裁
 js/traps.js            陷阱躲避（5 种）：机关、碰撞、队友躲避、结算
+js/puzzles.js          解密（5 种）：谜题、完成度、队友解法、结算
 js/vendor/yuka-goal.js Yuka 的 goal 模块（MIT），只做了 ESM → IIFE 和去 Logger
 js/bot.js               自动游玩的机器人（无头模拟与调试共用）
 js/audio.js             WebAudio 合成的音效
@@ -269,6 +281,7 @@ tools/sim.js            无头模拟
 tools/roomtest.js       房间玩法的逻辑自测（解锁、图鉴技能、异变道具、木桩试炼、三类摊位、奇遇）
 tools/battletest.js     战斗房的逻辑自测（10:1、波次、倒计时、缩圈、阴影、逃生门、钱袋、首领房、机器人逃生）
 tools/trapstest.js       陷阱躲避的逻辑自测（五种机关、结算、碰撞惩罚、出局、确定性）
+tools/puzzletest.js      解密的逻辑自测（五种谜题、完成度量化、结算、失误扣钱、空格互动、确定性、机器人能解）
 tools/drive.js          浏览器整局回归的驱动脚本（认得所有界面）
 tools/regress.sh        浏览器整局回归：逐步把界面交给驱动脚本，遇到不认识的界面就停
 tools/ab.sh             浏览器测试辅助
@@ -276,7 +289,7 @@ tools/errcheck.py       过滤浏览器报错（只显示没见过的）
 screenshots/            浏览器测试截图（01–05 是第一版留下的，10 以后是第二版）
 ```
 
-`data.js`、`util.js`、`stats.js`、`meta.js`、`run.js`、`logic.js`、`minigame.js`、`ai.js`、`traps.js`、`bot.js`、`dmgtext.js` 不依赖 three.js 和 DOM，可以在 Node 里无头运行。
+`data.js`、`util.js`、`stats.js`、`meta.js`、`run.js`、`logic.js`、`minigame.js`、`ai.js`、`traps.js`、`puzzles.js`、`bot.js`、`dmgtext.js` 不依赖 three.js 和 DOM，可以在 Node 里无头运行。
 
 ## 测试工具
 
@@ -285,9 +298,10 @@ screenshots/            浏览器测试截图（01–05 是第一版留下的，
 - `node tools/roomtest.js`：房间玩法的逻辑自测
 - `node tools/battletest.js`：战斗房的逻辑自测
 - `node tools/trapstest.js`：陷阱躲避的逻辑自测
+- `node tools/puzzletest.js`：解密的逻辑自测
 - `tools/regress.sh [最大步数]`：浏览器里让机器人走完整局（跑的时候不要再用浏览器做别的事）
 - `tools/ab.sh`：沙箱 Chromium 多会话共享，这个脚本负责定位游戏标签页、切到前台、校验 URL、带时间戳重载
-- 控制台调试接口：`G.debug.state()` 当前局面、`G.debug.ff(秒, 水平)` 快进、`G.debug.freeze(true)` 定格、`G.debug.auto(true)` 机器人代打、`G.debug.nums()` 这一帧画了几个跳字、`G.debug.act(动作, 参数)` 触发界面按钮、`G.debug.room('dummy' | 'trap' | 'puzzle' | 'npc' | 'shop')` 直接开一间房（陷阱可传 `{ variant: 'spinner' }`）（商店可传 `{ stalls: [{ type: 'black' }] }` 指定摊位）
+- 控制台调试接口：`G.debug.state()` 当前局面、`G.debug.ff(秒, 水平)` 快进、`G.debug.freeze(true)` 定格、`G.debug.auto(true)` 机器人代打、`G.debug.nums()` 这一帧画了几个跳字、`G.debug.act(动作, 参数)` 触发界面按钮、`G.debug.room('dummy' | 'trap' | 'puzzle' | 'npc' | 'shop')` 直接开一间房（陷阱和解密可传 `{ variant: 'spinner' }`、`{ variant: 'lamps' }`）（商店可传 `{ stalls: [{ type: 'black' }] }` 指定摊位）
 
 ## 调数值
 
@@ -328,7 +342,7 @@ screenshots/            浏览器测试截图（01–05 是第一版留下的，
 - 首领模型是低多边形拼装：血族领主和织命者共用一套，熔核巨像是放大的石像巨像
 - 只支持鼠标 + 键盘，没有做触屏
 - 队友的走位是按机器人逻辑做的，真人带队时可能和你的节奏不一致；联机还没做
-- 事件房目前只有木桩试炼一种玩法；陷阱躲避（5 种）和解密（5 种）是后续两批
+- 事件房的三种玩法（木桩试炼、陷阱躲避、解密）都是限时分高型，没有分支剧情；奖励数值还没和第十一版的经济循环一起校
 - 俯视角下的难度是用会走位、会躲红圈和弹道的机器人校的，没有真人试玩数据
 - 怪物变体的造型是「种族模型 + 配件 + 缩放 + 换色」，不是逐个独立建模
 - 旧的第一人称版本整份备份在同目录的 `abyss-corridor-fps/`（预览地址 `/abyss-corridor-fps/`），不再维护

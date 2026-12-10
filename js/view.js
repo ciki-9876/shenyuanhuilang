@@ -253,7 +253,22 @@
     },
     fog(g, m, q) { const d = M(geo.disc, TB(0x5fd35a, { transparent: true, opacity: 0.3, depthWrite: false }), 0, 0.05, 0, q.r); d.rotation.x = -Math.PI / 2; g.add(d); g.userData.disc = d; },      // 毒雾：半透明圆盘
     laser(g) { const b = M(geo.box, TB(0xff4a4a, { transparent: true, opacity: 0.5, depthWrite: false }), 0, 0.9, 0, 1, 1, 1); g.add(b); g.userData.beam = b; },      // 激光柱：一根光束
+    // ---- 解密（第十版批 3）：解题台上的东西
+    pbase(g, m, q) {                                // 底板：比地面深的一块地 + 金色边框
+      g.add(M(geo.box, TM(0x1d1a28), 0, 0.02, 0, q.w + 0.5, 0.04, q.h + 0.5));
+      for (const s of [-1, 1]) g.add(M(geo.box, TB(0x8a6a2a), 0, 0.05, s * (q.h / 2 + 0.25), q.w + 0.6, 0.05, 0.08), M(geo.box, TB(0x8a6a2a), s * (q.w / 2 + 0.25), 0.05, 0, 0.08, 0.05, q.h + 0.6));
+    },
+    ptile(g, m, q) { const t = M(geo.box, TM(q.col, { emissive: 0x000000 }), 0, 0.09, 0, 1.15, 0.14, 1.15); g.add(t); g.userData.tile = t; },      // 符文踏板
+    plamp(g) { const t = M(geo.box, TM(0x3a3a48, { emissive: 0x000000 }), 0, 0.1, 0, 1.0, 0.2, 1.0), b = M(geo.sphere, TB(0x554433), 0, 0.3, 0, 0.28); g.add(t, b); g.userData.tile = t; g.userData.bulb = b; },      // 灯
+    ppad(g) { const d = M(geo.ring, TB(0xffcf5a, { transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }), 0, 0.06, 0, 0.62); d.rotation.x = -Math.PI / 2; g.add(d); },      // 目标圈
+    pblock(g) { const t = M(geo.box, TM(0x6a6470, { emissive: 0x000000 }), 0, 0.6, 0, 1.15, 1.1, 1.15); g.add(t); g.userData.tile = t; },      // 石块
+    pcard(g) { const t = M(geo.box, TM(0x2a3350, { emissive: 0x000000 }), 0, 0.1, 0, 1.1, 0.16, 1.1); g.add(t); g.userData.tile = t; },      // 牌
+    pmirror(g) { const p = new THREE.Group(); p.add(M(geo.box, TM(0x4a4038), 0, 0.5, 0, 0.16, 1.0, 0.16), M(geo.box, TB(0xbfe8ff), 0, 1.15, 0, 1.0, 1.1, 0.07)); g.add(p); g.userData.panel = p; },      // 镜子
+    pemitter(g) { g.add(M(geo.box, TM(0x3a3440), 0, 0.45, 0, 0.8, 0.9, 0.8), M(geo.sphere, TB(0xfff2a8), 0.45, 0.8, 0, 0.2)); },      // 光束发射器
+    pcrystal(g) { const c = M(geo.dodeca, TM(0x8feaff, { emissive: 0x103040 }), 0, 0.9, 0, 0.45); g.add(c); g.userData.crystal = c; },      // 水晶
+    pbeam(g) { const b = M(geo.box, TB(0xfff2a8, { transparent: true, opacity: 0.85, depthWrite: false }), 0, 0.8, 0, 1, 0.12, 0.12); g.add(b); g.userData.beam = b; },      // 光束的一段
   };
+  const CARD_COL = [0xd9534a, 0x4a90d9, 0x5ab85a, 0xd9b23a, 0x9a5ad9, 0xd97ab8];      // 翻牌配对六种花色的颜色
   const TM = (c, o) => new THREE.MeshLambertMaterial(Object.assign({ color: c, flatShading: true }, o || {})), TB = (c, o) => new THREE.MeshBasicMaterial(Object.assign({ color: c }, o || {}));
   /** 陷阱机关随状态怎么动（位置、朝向、可见性、透明度）。 */
   const ROOM_SYNC = {
@@ -286,6 +301,23 @@
       v.position.set(q.x, 0, -q.d); v.rotation.y = q.horiz ? 0 : Math.PI / 2;
       b.scale.set(L, fire ? 1.1 : 0.12, fire ? 0.9 : 0.1); b.material.opacity = fire ? 0.85 : 0.25 + 0.25 * Math.sin(time * 22); b.material.color.setHex(fire ? 0xfff0e0 : 0xff4a4a);
     },
+    // ---- 解密（第十版批 3）
+    pbase(v, q) { v.position.set(q.x, 0, -q.d); },
+    ptile(v, q) { v.position.set(q.x, 0, -q.d); const t = v.userData.tile; if (q.bad) t.material.emissive.setRGB(0.9, 0.1, 0.1); else t.material.emissive.setRGB(0.55 * q.lit, 0.4 * q.lit, 1.0 * q.lit); },
+    plamp(v, q) { v.position.set(q.x, 0, -q.d); v.userData.tile.material.emissive.setRGB(0.9 * q.lit, 0.75 * q.lit, 0.3 * q.lit); v.userData.bulb.material.color.setHex(q.lit ? 0xffe9a0 : 0x554433); },
+    ppad(v, q) { v.position.set(q.x, 0, -q.d); },
+    pblock(v, q) { v.position.set(q.x, 0, -q.d); v.userData.tile.material.emissive.setRGB(0.1 * q.lit, 0.5 * q.lit, 0.2 * q.lit); },
+    pcard(v, q) {                                     // 翻开的牌显示花色颜色，配上的牌变绿并抬高
+      v.position.set(q.x, q.face || q.ok ? 0.2 : 0, -q.d);
+      const t = v.userData.tile;
+      if (q.ok) { t.material.color.setHex(0x3a6a48); t.material.emissive.setRGB(0.1, 0.25, 0.1); }
+      else if (q.face) { t.material.color.setHex(CARD_COL[q.sym]); t.material.emissive.setRGB(0.1, 0.1, 0.1); }
+      else { t.material.color.setHex(0x2a3350); t.material.emissive.setRGB(0, 0, 0); }
+    },
+    pmirror(v, q) { v.position.set(q.x, 0, -q.d); v.userData.panel.rotation.y = q.rot ? -Math.PI / 4 : Math.PI / 4; v.userData.panel.children[1].material.color.setHex(q.lit ? 0xfff2a8 : 0xbfe8ff); },
+    pemitter(v, q) { v.position.set(q.x, 0, -q.d); },
+    pcrystal(v, q, time) { v.position.set(q.x, 0, -q.d); const c = v.userData.crystal; c.material.emissive.setRGB(0.06 + 0.3 * q.lit, 0.2 + 0.7 * q.lit, 0.25 + 0.75 * q.lit); c.rotation.y = time * (q.lit ? 2 : 0.4); },
+    pbeam(v, q) { v.position.set(q.x, 0, -q.d); v.rotation.y = q.ang; v.userData.beam.scale.set(q.len, 1, 1); },
   };
   function roomMats(q) {
     const L = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true }), B = (c) => new THREE.MeshBasicMaterial({ color: c });

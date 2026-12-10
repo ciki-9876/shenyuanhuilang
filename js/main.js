@@ -115,6 +115,7 @@
   }
   /** 队长在房间里按空格：和身边的 NPC 交谈 / 打开摊位的货架。 */
   function roomInteract() {
+    if (S.room.kind === 'puzzle') { G.PUZZLES.use(S); return; }      // 解密：对身边的牌 / 镜子用一下
     const q = G.roomInteract(S);
     if (!q) return;
     if (q.type === 'npc') go('event', { ev: S.room.ev, text: '' });

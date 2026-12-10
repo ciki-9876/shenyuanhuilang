@@ -4,7 +4,7 @@
 
 ## 结构约定
 
-- 纯逻辑文件：`data.js`、`util.js`、`stats.js`、`meta.js`、`run.js`、`logic.js`、`minigame.js`、`ai.js`、`traps.js`、`bot.js`、`dmgtext.js`。不碰 three.js、不碰 DOM、不用 `Math.random` 和时钟，可以在 Node 里直接跑
+- 纯逻辑文件：`data.js`、`util.js`、`stats.js`、`meta.js`、`run.js`、`logic.js`、`minigame.js`、`ai.js`、`traps.js`、`puzzles.js`、`bot.js`、`dmgtext.js`。不碰 three.js、不碰 DOM、不用 `Math.random` 和时钟，可以在 Node 里直接跑
 - 画面层（`view.js`、`numbers.js`、`ui.js`、`icons.js`）只读状态，并消费事件，不参与玩法计算。`icons.js` 只生成 SVG 字符串，不碰 DOM
 - 新增图标改 `icons.js` 的 `GLYPH` 和三张映射表（`SKILL_GLYPH` / `UNI_GLYPH` / `ARCH_GLYPH` / `EQUIP_GLYPH`）；装备部位键是 `head / hands / body / feet / sphere / rope`，和字形名不一样，靠 `EQUIP_GLYPH` 对应
 - 战斗逻辑通过 `S.fx`（事件队列）告诉画面发生了什么，画面层每帧消费后清空
@@ -58,6 +58,14 @@
 - 画面：`view.js` 的 `ROOM_BUILD`（模型）加 `ROOM_SYNC`（随状态怎么动）；顶部状态和头顶标签在 `numbers.js` 的 `drawRoom`；结算表在 `ui.js` 的 `roomsum`
 - 事件房出什么玩法由 `CFG.EVENT_MIX` 决定；数值在 `CFG.TRAP_*`。改完跑 `node tools/trapstest.js`
 
+## 解密（事件房）
+
+- `js/puzzles.js`：`G.PUZZLES.<变体> = { name, n, hint, init, tick, progress, ai, use }`（符文踏板 runes / 推石归位 sokoban / 翻牌配对 pairs / 折光引线 mirror / 点灯锁阵 lamps），公共部分 `G.PUZZLES.start / tick / end / ai / use / prompt`。开房：`G.createRoom(run, 'puzzle', { variant })`
+- 每人一个解题台（`h.station`），全队各解各的；完成度由各变体的 `progress(st)` 给出（0–1），房间在 45 秒到点、或全员解完 1 秒后结算。`P.tick` 以「完成度满了」为准判定解完，不依赖各变体自己记 `done`
+- 失误（踩错符文、推进死角、翻错牌、转镜子、点错灯）统一走 `lose()`：扣这一间攒下的符石，数值在 `CFG.PUZ_PEN`
+- 画面上的东西都是 `R.props` 里的道具（`pbase` 底板、`ptile`、`ppad`、`pblock`、`pcard`、`pmirror`、`pemitter`、`pcrystal`、`pbeam`、`plamp`），模型和状态同步在 `view.js` 的 `ROOM_BUILD` / `ROOM_SYNC`；牌面花色和空格提示画在 `numbers.js` 的 `drawRoom`
+- 数值在 `CFG.PUZ_*`。改完跑 `node tools/puzzletest.js`
+
 ## 事件房 / 商店房
 
 - 房间复用战斗状态：`spec.type === 'room'`、`S.room`（`kind: 'dummy' | 'npc' | 'shop'`、`props[]`、`tick`），没有敌人，`G.step` 里不刷怪、不判清场。玩法逻辑在 `minigame.js`，模型在 `view.js` 的 `ROOM_BUILD` / `syncRoom`，叠加层在 `numbers.js` 的 `drawRoom`
@@ -95,7 +103,7 @@
 ## 改完怎么验
 
 1. `node --check js/*.js` 语法检查
-2. `node tools/sim.js 6 17` 无头跑 6 局（`TEAM=1 node tools/sim.js 6 17 0.5` 是四人队），确认没有异常、通关率在预期范围；`node tools/roomtest.js` 跑房间玩法自测，`node tools/battletest.js` 跑战斗房与决策层自测，`node tools/trapstest.js` 跑陷阱躲避自测
+2. `node tools/sim.js 6 17` 无头跑 6 局（`TEAM=1 node tools/sim.js 6 17 0.5` 是四人队），确认没有异常、通关率在预期范围；`node tools/roomtest.js` 跑房间玩法自测，`node tools/battletest.js` 跑战斗房与决策层自测，`node tools/trapstest.js` 跑陷阱躲避自测，`node tools/puzzletest.js` 跑解密自测
 3. 浏览器里用 `tools/ab.sh`：`source tools/ab.sh && reload`，再用 `G.debug.act('start')`、`G.debug.node(id)`、`G.debug.ff(秒)` 快进、`G.debug.freeze(true)` 定格、`$AB screenshot screenshots/x.png`
    - 开局进第一间后先看 `G.debug.S.spec`：深度应为 0、等级 12、只刷骷髅兵。不是的话就是流程出了问题（无头模拟发现不了 `main.js` 的流程 bug）
    - 测按住预览：先用 `G.debug.spawn(类型, x, 距离)` 摆好怪物，再派发 `keydown`（或右键 `mousedown`），等几百毫秒后 `G.debug.freeze(true)` 再截图——不定格的话截图前后画面会变

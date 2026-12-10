@@ -79,6 +79,9 @@
     TRAP_AI_REACT: 0.3, TRAP_AI_LAPSE: 0.05, TRAP_AI_LAPSE_T: 0.8,      // 两次判断的间隔 / 每次判断有多大概率走神 / 走神多久                                                   // AI 队友两次判断之间的间隔（秒）：不是每帧都反应得过来
     TRAP_FOG_DPS: 0.06,                                                    // 毒雾：每秒掉 6% 生命上限
     TRAP_DMG: { pendulum: 0.12, belt: 0.12, spinner: 0.08, boulder: 0.16, laser: 0.14 },      // 各种机关一下打掉多少生命上限
+    // 解密（js/puzzles.js）：45 秒内尽量解，每人按自己的完成度结算
+    PUZ_TIME: 45, PUZ_SOUL: 100, PUZ_BASE_SOUL: 20, PUZ_FRAG_MAX: 8, PUZ_FRAG_TIER1: 4, PUZ_FRAG_TIER2: 8,      // 满完成度 100 符石 + 8 片碎片；4 片普通三选一，8 片（解完）精英三选一
+    PUZ_PEN: { runes: 5, sokoban: 5, pairs: 3, mirror: 2, lamps: 4 },      // 各种失误扣多少符石
     MOB_HP: 0.15,                   // 小怪生命倍率（数量是旧版的 5 倍以上，单只必须很脆，一两下就倒）
     ELITE_HP: 1.0, ELITE_ATK: 1.1, ELITE_SC: 1.25,       // 高强度变体被当成精英时的生命 / 攻击 / 体型加成
     ELITE_BASE_HP: 0.6,             // 石像巨像这类「天生精英」的生命倍率（房间里精英多了，单只不能像以前那么厚）

@@ -479,6 +479,13 @@
         <table class="codex-table"><tr>${CH.map(h => `<th>${h}</th>`).join('')}</tr>${rows}</table>
         <div class="row"><button class="btn" data-act="roomdone">继续</button></div></div></section>`;
     }
+    if (r.kind === 'puzzle') {                           // 解密：每人按自己的完成度结算
+      const CH = ['队员', '完成度', '符石', '碎片', '失误损失', '额外奖励'], V = G.PUZZLES[r.variant];
+      const rows = r.members.map(x => `<tr><td>${CHARS[x.charId].name}</td><td>${Math.round(x.prog * 100)}%</td><td>+${x.soul}</td><td>${x.frag}</td><td>${x.loss ? '−' + x.loss + ' 符石' : '无'}</td><td>${x.tier === 2 ? '精英品质三选一' : x.tier === 1 ? '普通品质三选一' : '—'}</td></tr>`).join('');
+      return `<section class="screen"><div class="panel wide">${head(V.name + ' · 结算', true)}<p class="lede">每人按自己的完成度结算：完成度 × ${CFG.PUZ_SOUL} 符石（每深入一幕 +60%）+ 保底 ${CFG.PUZ_BASE_SOUL} 符石，失误扣掉这一间攒下的符石；碎片 = 完成度 × ${CFG.PUZ_FRAG_MAX}，攒到 ${CFG.PUZ_FRAG_TIER1} / ${CFG.PUZ_FRAG_TIER2} 片给一次普通 / 精英品质的三选一。玩法：${V.hint}。</p>
+        <table class="codex-table"><tr>${CH.map(h => `<th>${h}</th>`).join('')}</tr>${rows}</table>
+        <div class="row"><button class="btn" data-act="roomdone">继续</button></div></div></section>`;
+    }
     const CH = ['队员', '命中', '金币', '符石', '碎片', '损失', '额外奖励'];
     const rows = r.members.map(x => `<tr><td>${CHARS[x.charId].name}</td><td>${x.hits}</td><td>+${x.gold}</td><td>+${x.soul}</td><td>${x.frag}</td><td>${x.bad ? '−' + x.hpLoss + ' 生命（打中小可爱 ' + x.bad + ' 次）' : '无'}</td><td>${x.tier === 2 ? '精英品质三选一' : x.tier === 1 ? '普通品质三选一' : '—'}</td></tr>`).join('');
     return `<section class="screen"><div class="panel wide">${head('木桩试炼 · 结算', true)}<p class="lede">打木桩掉金币和符石；每 ${CFG.DUMMY_FRAG_EVERY} 次标准命中掉一片道具碎片（出手快的角色单发按比例折算），碎片攒到 ${CFG.DUMMY_FRAG_TIER1} / ${CFG.DUMMY_FRAG_TIER2} 片，结算时多一次普通 / 精英品质的三选一。打中小可爱会扣金币、掉生命。</p>

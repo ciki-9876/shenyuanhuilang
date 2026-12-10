@@ -354,19 +354,33 @@
     }
     ctx.restore();
   }
+  /** 翻牌配对的六种花色（画在翻开的牌上）：圆、方、三角、菱形、五角星、十字。 */
+  function drawSym(c, k, x, y, r) {
+    c.save(); c.translate(x, y); c.beginPath();
+    if (k === 0) c.arc(0, 0, r, 0, 6.283);
+    else if (k === 1) c.rect(-r * 0.85, -r * 0.85, r * 1.7, r * 1.7);
+    else if (k === 2) { c.moveTo(0, -r); c.lineTo(r, r * 0.85); c.lineTo(-r, r * 0.85); c.closePath(); }
+    else if (k === 3) { c.moveTo(0, -r * 1.15); c.lineTo(r * 0.8, 0); c.lineTo(0, r * 1.15); c.lineTo(-r * 0.8, 0); c.closePath(); }
+    else if (k === 4) { for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r * 1.1; c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } c.closePath(); }
+    else { c.rect(-r * 0.3, -r, r * 0.6, r * 2); c.rect(-r, -r * 0.3, r * 2, r * 0.6); }
+    c.lineWidth = 2.5; c.strokeStyle = 'rgba(0,0,0,0.55)'; c.stroke(); c.fillStyle = 'rgba(255,255,255,0.92)'; c.fill();
+    c.restore();
+  }
   function drawRoom(S) {
     const R = S.room, now = performance.now() / 1000;
     let title = '', sub = '';
     if (R.kind === 'dummy') { title = '木桩试炼'; sub = '剩余 ' + Math.max(0, Math.ceil(R.dur - R.t)) + ' 秒 · 打木桩掉金币和碎片，别打小可爱'; }
     else if (R.kind === 'npc') { title = '奇遇'; sub = '走到对方身边，按空格交谈'; }
     else if (R.kind === 'trap') { title = '陷阱躲避 · ' + G.TRAPS[R.variant].name; sub = '剩余 ' + Math.max(0, Math.ceil(R.dur - R.t)) + ' 秒 · 活到最后奖励越高，碰到机关掉血又掉钱'; }
+    else if (R.kind === 'puzzle') { title = '解密 · ' + G.PUZZLES[R.variant].name; sub = '剩余 ' + Math.max(0, Math.ceil(R.dur - R.t)) + ' 秒 · ' + G.PUZZLES[R.variant].hint; }
     else { title = '商店'; sub = '走到摊位旁，按空格交易'; }
     ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.font = `900 ${(24 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(title, W / 2 + 1, 31);
     ctx.fillStyle = '#ffcf73'; ctx.fillText(title, W / 2, 30);
     ctx.font = `700 ${(13 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(sub, W / 2 + 1, 65);
     ctx.fillStyle = '#efe9dc'; ctx.fillText(sub, W / 2, 64);
-    if (R.dur) {                                        // 限时玩法（木桩、陷阱）都有倒计时条
+    if (R.kind === 'puzzle') for (const p of R.props) if (p.type === 'pcard' && (p.face || p.ok)) { const q = V.project(p.x, 0.5, p.d); if (q.ok) drawSym(ctx, p.sym, q.x, q.y, 7 * px); }      // 翻开的牌上画花色
+    if (R.dur) {                                        // 限时玩法（木桩、陷阱、解密）都有倒计时条
       const w = Math.min(420, W * 0.36), x = W / 2 - w / 2, y = 88 * px;
       ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(x - 1, y - 1, w + 2, 6 * px + 2);
       ctx.fillStyle = '#ffcf73'; ctx.fillRect(x, y, w * Math.max(0, 1 - R.t / R.dur), 6 * px);
@@ -377,12 +391,17 @@
       if (!h.alive) continue;
       const q = V.project(h.x, 2.45, h.d);
       if (!q.ok) continue;
-      labs.push({ x: q.x, y: q.y, txt: R.kind === 'dummy' ? `命中 ${h.stat.hits} · 碎片 ${h.stat.frag}` : R.kind === 'trap' ? `存活 ${h.stat.time.toFixed(0)} 秒 · 挨打 ${h.stat.hits}` : G.CHARS[h.charId].name + (h.isLeader ? '（你）' : ''), col: h.isLeader ? '#ffffff' : G.EL[h.el].color });
+      labs.push({ x: q.x, y: h.isLeader ? q.y : V.project(h.x, 2.35, h.d).y - 30 * px, txt: R.kind === 'dummy' ? `命中 ${h.stat.hits} · 碎片 ${h.stat.frag}` : R.kind === 'trap' ? `存活 ${h.stat.time.toFixed(0)} 秒 · 挨打 ${h.stat.hits}` : R.kind === 'puzzle' ? `完成 ${Math.round(h.stat.prog * 100)}%` + (h.stat.loss ? ` · 失误 −${h.stat.loss}` : '') : G.CHARS[h.charId].name + (h.isLeader ? '（你）' : ''), col: h.isLeader ? '#ffffff' : G.EL[h.el].color });
     }
     for (let i = 0; i < labs.length; i++) for (let j = 0; j < i; j++) if (Math.abs(labs[i].x - labs[j].x) < 120 && Math.abs(labs[i].y - labs[j].y) < 16) labs[i].y = labs[j].y - 17;      // 站得近时把标签错开
     for (const l of labs) {
       ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(l.txt, l.x + 1, l.y + 1);
       ctx.fillStyle = l.col; ctx.fillText(l.txt, l.x, l.y);
+    }
+    const pp = R.kind === 'puzzle' ? G.PUZZLES.prompt(S) : null;
+    if (pp) {                                           // 解密：队长身边有能按空格操作的东西
+      const q = V.project(pp.x, pp.y, pp.d);
+      if (q.ok) { ctx.font = `900 ${(15 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillText('空格  ' + pp.label, q.x + 1, q.y + 1); ctx.fillStyle = '#8feaff'; ctx.fillText('空格  ' + pp.label, q.x, q.y); }
     }
     const it = G.roomInteract(S);
     if (it) {

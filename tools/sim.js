@@ -7,7 +7,7 @@
 const path = require('path');
 globalThis.window = globalThis;
 require(path.join(__dirname, '..', 'js', 'vendor', 'yuka-goal.js'));
-for (const f of ['data', 'util', 'stats', 'meta', 'run', 'logic', 'ai', 'bot', 'minigame', 'traps']) require(path.join(__dirname, '..', 'js', f + '.js'));
+for (const f of ['data', 'util', 'stats', 'meta', 'run', 'logic', 'ai', 'bot', 'minigame', 'traps', 'puzzles']) require(path.join(__dirname, '..', 'js', f + '.js'));
 const G = globalThis.G, DT = 1 / 60;
 
 function memStore() { const m = {}; return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); } }; }
@@ -106,6 +106,7 @@ function playRun(save, seed, skill) {
         log[kind] = (log[kind] || 0) + 1;
         if (kind === 'dummy') { log.dummyHits = (log.dummyHits || 0) + RS.room.res.members.reduce((a, x) => a + x.hits, 0) / RS.heroes.length; log.dummyBad = (log.dummyBad || 0) + RS.room.res.members.reduce((a, x) => a + x.bad, 0) / RS.heroes.length; }
         if (kind === 'trap') log.trapTime = (log.trapTime || 0) + RS.room.res.members.reduce((a, x) => a + x.time, 0) / RS.heroes.length;
+        if (kind === 'puzzle') log.puzProg = (log.puzProg || 0) + RS.room.res.members.reduce((a, x) => a + x.prog, 0) / RS.heroes.length;
       }
     }
     G.Run.bank(run);
@@ -139,4 +140,4 @@ const hurtAct = [0, 1, 2].map(a => { const rs = rows.filter(r => r.log.battlesBy
 console.log(`  平均战斗 ${avg(r => r.log.battles).toFixed(1)} 场 / ${G.U.fmtTime(avg(r => r.log.time))}，各幕平均每场用时 ${perAct.join(' / ')}，各幕平均每场承受伤害 ${hurtAct.join(' / ')}`);
 console.log('  阵亡位置：', JSON.stringify(deaths));
 console.log(`  钱袋：每场战斗人均捡到 ${(rows.reduce((n, r) => n + (r.log.bags || 0), 0) / rows.reduce((n, r) => n + r.log.battles, 0)).toFixed(0)} 符石，逃生时场上还剩 ${(rows.reduce((n, r) => n + (r.log.left || 0), 0) / rows.reduce((n, r) => n + r.log.battles, 0)).toFixed(0)} 只怪`);
-console.log(`  房间：木桩试炼 ${avg(r => r.log.dummy || 0).toFixed(1)} 次（人均命中 ${avg(r => r.log.dummyHits || 0).toFixed(0)}、误伤小可爱 ${avg(r => r.log.dummyBad || 0).toFixed(1)}），奇遇 ${avg(r => r.log.npc || 0).toFixed(1)} 次；黑市 ${avg(r => r.log.black || 0).toFixed(1)} 人次，福星 ${avg(r => r.log.fortune || 0).toFixed(1)} 人次`);
+console.log(`  房间：木桩试炼 ${avg(r => r.log.dummy || 0).toFixed(1)} 次（人均命中 ${avg(r => r.log.dummyHits || 0).toFixed(0)}、误伤小可爱 ${avg(r => r.log.dummyBad || 0).toFixed(1)}），奇遇 ${avg(r => r.log.npc || 0).toFixed(1)} 次，陷阱躲避 ${avg(r => r.log.trap || 0).toFixed(1)} 次（人均存活 ${avg(r => r.log.trap ? r.log.trapTime / r.log.trap : 0).toFixed(0)} 秒），解密 ${avg(r => r.log.puzzle || 0).toFixed(1)} 次（人均完成度 ${(avg(r => r.log.puzzle ? r.log.puzProg / r.log.puzzle : 0) * 100).toFixed(0)}%）；黑市 ${avg(r => r.log.black || 0).toFixed(1)} 人次，福星 ${avg(r => r.log.fortune || 0).toFixed(1)} 人次`);

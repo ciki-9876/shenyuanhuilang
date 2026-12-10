@@ -4,7 +4,7 @@
 const path = require('path');
 globalThis.window = globalThis;
 require(path.join(__dirname, '..', 'js', 'vendor', 'yuka-goal.js'));
-for (const f of ['data', 'util', 'stats', 'meta', 'run', 'logic', 'ai', 'bot', 'minigame', 'traps']) require(path.join(__dirname, '..', 'js', f + '.js'));
+for (const f of ['data', 'util', 'stats', 'meta', 'run', 'logic', 'ai', 'bot', 'minigame', 'traps', 'puzzles']) require(path.join(__dirname, '..', 'js', f + '.js'));
 const G = globalThis.G, DT = 1 / 60, CFG = G.CFG;
 const mem = () => { const m = {}; return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); } }; };
 function fresh(team) { const s = G.Meta.newSave(); G.Meta.load(mem()); G.Meta.save = s; for (const id of Object.keys(s.chars)) { s.chars[id].owned = true; s.chars[id].lv = 17; } if (team) s.team = Object.keys(s.chars).filter(id => id !== s.active).slice(0, 3); return s; }

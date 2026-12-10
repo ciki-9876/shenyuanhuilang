@@ -33,6 +33,9 @@
     } else if (kind === 'trap') {
       R.variant = opt.variant || G.TRAPS.pick(R); R.dur = CFG.TRAP_TIME; R.tick = G.TRAPS.tick;
       G.TRAPS.start(S); G.TRAPS[R.variant].init(S, R);
+    } else if (kind === 'puzzle') {
+      R.variant = opt.variant || G.PUZZLES.pick(R); R.dur = CFG.PUZ_TIME; R.tick = G.PUZZLES.tick;
+      G.PUZZLES.start(S);
     } else if (kind === 'npc') {
       R.ev = opt.ev; R.npc = prop(R, 'npc', 0, 14, 0.7, { ev: opt.ev.id });
     } else if (kind === 'shop') {
@@ -185,6 +188,7 @@
         if (ml > 1.2) o.move = { x: mx / ml, d: md / ml };
       }
     } else if (R.kind === 'trap') G.TRAPS.ai(S, o, h);      // 陷阱房：自己躲机关
+    else if (R.kind === 'puzzle') G.PUZZLES.ai(S, o, h);   // 解密房：自己解自己的那一份
     else if (!h.isLeader) {                               // 队长由玩家操控；队友跟着队长走，但各站各的位置（围着队长 2.6 米一人一个方向），不挤成一团
       const L = S.p, a = h.id * 2.094 + 0.6, mx = clampX(L.x + Math.cos(a) * 2.6) - p.x, md = clampD(L.d + Math.sin(a) * 2.6) - p.d, ml = Math.hypot(mx, md);
       if (ml > 0.8) o.move = { x: mx / ml, d: md / ml };
