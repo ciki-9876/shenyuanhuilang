@@ -224,6 +224,68 @@
       g.add(M(geo.sphere, m.glow, 0, 2.55, 1.15, 0.17));
       g.add(M(geo.cone, m.cloak, 0, 1.25, -0.25, 0.42, 1.3, 0.38), M(geo.sphere, m.skin, 0, 2.05, -0.25, 0.2));
     },
+    // ---- 陷阱躲避（第十版批 2）：每个机关的模型和它随状态怎么动见下面的 ROOM_SYNC
+    pend(g, m, q) {                                 // 摆锤：门架 + 摆臂 + 锤头（沿局部 X 方向摆）
+      const L = q.L, top = q.top, wood = TM(0x5a4630), metal = TM(0x2a2a35);
+      for (const s of [-1, 1]) g.add(M(geo.box, wood, 0, top / 2, s * 1.5, 0.28, top, 0.28));
+      g.add(M(geo.box, wood, 0, top, 0, 0.3, 0.3, 3.3));
+      const arm = new THREE.Group(); arm.position.set(0, top, 0);
+      arm.add(M(geo.box, metal, 0, -L / 2, 0, 0.14, L, 0.14), M(geo.dodeca, TM(0xc8452a, { emissive: 0x3a0c04 }), 0, -L, 0, q.r));
+      g.add(arm); g.userData.arm = arm;
+    },
+    belt(g, m, q) {                                 // 传送带：深色带子 + 顺着方向滚动的箭头
+      g.add(M(geo.box, TM(0x26222e), 0, 0.03, 0, CFG.ARENA.W - 1.2, 0.06, q.half * 2));
+      const arrows = [];
+      for (let i = 0; i < 6; i++) { const a = M(geo.cone, TB(0x4fd6c8), 0, 0.1, 0, 0.45, 0.9, 0.12); a.rotation.z = q.dir > 0 ? -Math.PI / 2 : Math.PI / 2; a.userData.i = i; g.add(a); arrows.push(a); }
+      g.userData.arrows = arrows;
+    },
+    bumper(g) { g.add(M(geo.sphere, TM(0xb04a8a, { emissive: 0x2a0a20 }), 0, 0.45, 0, 0.9, 0.6, 0.9), M(geo.sphere, TB(0xffe0f0), 0, 0.95, 0, 0.3)); },      // 弹板：圆顶 + 亮顶
+    spin(g, m, q) {                                 // 旋转横杆：中心轴 + 几根横杆
+      const col = q.len > 6 ? 0xb03a5a : q.len > 4.2 ? 0xe07a2a : 0xd9b23a;
+      g.add(M(geo.box, TM(0x3a3440), 0, 0.8, 0, 0.9, 1.6, 0.9), M(geo.sphere, TM(col, { emissive: 0x1a0a06 }), 0, 1.7, 0, 0.55));
+      const arms = new THREE.Group();
+      for (let k = 0; k < q.arms; k++) { const a = new THREE.Group(); a.rotation.y = k * 6.283 / q.arms; a.add(M(geo.box, TM(col, { emissive: 0x2a0c06 }), q.len / 2, 0.75, 0, q.len, 0.36, 0.5)); arms.add(a); }
+      g.add(arms); g.userData.arms = arms;
+    },
+    boulder(g, m, q) {                              // 滚石：石头 + 预警用的红色通道
+      const ball = M(geo.dodeca, TM(0x77707c), 0, q.r, 0, q.r), strip = M(geo.box, TB(0xff3a2a, { transparent: true, opacity: 0.28, depthWrite: false }), 0, 0.04, 0, 1, 0.02, 1);
+      g.add(ball, strip); g.userData.ball = ball; g.userData.strip = strip;
+    },
+    fog(g, m, q) { const d = M(geo.disc, TB(0x5fd35a, { transparent: true, opacity: 0.3, depthWrite: false }), 0, 0.05, 0, q.r); d.rotation.x = -Math.PI / 2; g.add(d); g.userData.disc = d; },      // 毒雾：半透明圆盘
+    laser(g) { const b = M(geo.box, TB(0xff4a4a, { transparent: true, opacity: 0.5, depthWrite: false }), 0, 0.9, 0, 1, 1, 1); g.add(b); g.userData.beam = b; },      // 激光柱：一根光束
+  };
+  const TM = (c, o) => new THREE.MeshLambertMaterial(Object.assign({ color: c, flatShading: true }, o || {})), TB = (c, o) => new THREE.MeshBasicMaterial(Object.assign({ color: c }, o || {}));
+  /** 陷阱机关随状态怎么动（位置、朝向、可见性、透明度）。 */
+  const ROOM_SYNC = {
+    pend(v, q) { v.position.set(q.axis === 'x' ? q.c : q.x, 0, -(q.axis === 'x' ? q.d : q.d0)); v.rotation.y = q.axis === 'x' ? 0 : Math.PI / 2; v.userData.arm.rotation.z = q.ang; },
+    belt(v, q, time) {
+      v.position.set(0, 0, -q.d);
+      const arrows = v.userData.arrows, span = 33.6;
+      for (const a of arrows) { let x = (a.userData.i * span / arrows.length + time * q.dir * q.sp) % span; if (x < 0) x += span; a.position.x = x - span / 2; }
+    },
+    bumper(v, q) { v.position.set(q.x, 0, -q.d); },
+    spin(v, q) { v.position.set(q.x, 0, -q.d); v.userData.arms.rotation.y = q.ang; },
+    boulder(v, q, time) {
+      const roll = q.st === 'roll', s = v.userData.strip, L = q.horiz ? CFG.ARENA.W : CFG.ARENA.D;
+      v.position.set(q.x, 0, -q.d);
+      v.userData.ball.visible = roll; s.visible = q.st === 'warn';
+      if (roll) { if (q.horiz) v.userData.ball.rotation.z = -q.x / q.r; else v.userData.ball.rotation.x = q.d / q.r; }
+      else {                                          // 预警：红色通道从石头要滚过的地方一直铺到头
+        s.scale.set(q.horiz ? L : q.r * 2, 0.02, q.horiz ? q.r * 2 : L);
+        if (q.horiz) s.position.set(-q.x, 0.04, 0); else s.position.set(0, 0.04, q.d - L / 2);
+        s.material.opacity = 0.2 + 0.15 * Math.sin(time * 18);
+      }
+    },
+    fog(v, q, time) {
+      v.position.set(q.x, 0, -q.d);
+      const soon = q.st === 'off' && q.t < 1.2;       // 快冒出来时先闪两下
+      v.userData.disc.material.opacity = q.st === 'on' ? 0.42 + 0.08 * Math.sin(time * 5) : soon ? 0.12 + 0.1 * Math.sin(time * 14) : 0.05;
+    },
+    laser(v, q, time) {
+      const fire = q.st === 'fire', L = q.horiz ? CFG.ARENA.W : CFG.ARENA.D, b = v.userData.beam;
+      v.position.set(q.x, 0, -q.d); v.rotation.y = q.horiz ? 0 : Math.PI / 2;
+      b.scale.set(L, fire ? 1.1 : 0.12, fire ? 0.9 : 0.1); b.material.opacity = fire ? 0.85 : 0.25 + 0.25 * Math.sin(time * 22); b.material.color.setHex(fire ? 0xfff0e0 : 0xff4a4a);
+    },
   };
   function roomMats(q) {
     const L = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true }), B = (c) => new THREE.MeshBasicMaterial({ color: c });
@@ -235,7 +297,8 @@
     for (const q of R.props) {
       seen.add(q.id);
       let v = roomViews.get(q.id);
-      if (!v) { v = new THREE.Group(); ROOM_BUILD[q.type](v, roomMats(q)); scene.add(v); roomViews.set(q.id, v); }
+      if (!v) { v = new THREE.Group(); ROOM_BUILD[q.type](v, roomMats(q), q); scene.add(v); roomViews.set(q.id, v); }
+      if (ROOM_SYNC[q.type]) { ROOM_SYNC[q.type](v, q, time); continue; }
       const bob = q.type === 'decoy' ? Math.abs(Math.sin(q.ph * 3)) * 0.18 : q.type === 'dummy' ? Math.abs(Math.sin(q.ph || 0)) * 0.1 : 0;
       const shake = q.hitT > 0 ? Math.sin(time * 70) * 0.2 * (q.hitT / 0.18) : 0;                // 木桩被打中时抖一下
       v.position.set(q.x + shake, bob, -q.d);

@@ -85,9 +85,9 @@
       case 'shop': S = G.createRoom(run, 'shop', { seed: seed + run.rooms * 31, act: run.act, stalls: Run.roomStalls(run) }); enterRoom('商店'); break;
       case 'rest': go('rest', { text: '' }); break;
       case 'event': {
-        const ev = G.EVENTS[Math.floor(run.rnd() * G.EVENTS.length)], kind = run.rnd() < CFG.EVENT_NPC ? 'npc' : 'dummy';
+        const ev = G.EVENTS[Math.floor(run.rnd() * G.EVENTS.length)], kind = run.rnd() < CFG.EVENT_NPC ? 'npc' : run.rnd.weighted(CFG.EVENT_MIX);
         S = G.createRoom(run, kind, { seed: seed + run.rooms * 31, act: run.act, ev });
-        enterRoom(kind === 'npc' ? '奇遇' : '木桩试炼');
+        enterRoom(kind === 'npc' ? '奇遇' : kind === 'trap' ? '陷阱躲避' : kind === 'puzzle' ? '解密' : '木桩试炼');
         break;
       }
     }
@@ -487,7 +487,7 @@
     spawn(type, x, d) { return S ? G.spawn(S, type, { x, d }) : null; },
     /** 决策层：每个队员当前想干什么、四个候选各多少分。 */
     ai() { return S ? S.heroes.map(h => ({ char: h.charId, mode: (h.intent || {}).mode, scores: G.AI.scores(S, h) })) : null; },
-    /** 直接开一个房间（测试用）：'dummy' 木桩试炼 | 'npc' 奇遇 | 'shop' 商店。 */
+    /** 直接开一个房间（测试用）：'dummy' 木桩试炼 | 'trap' 陷阱躲避（可传 { variant }）| 'puzzle' 解密 | 'npc' 奇遇 | 'shop' 商店。 */
     room(kind, opt) {
       if (!run) return 'no run';
       S = G.createRoom(run, kind, Object.assign({ seed: 99, act: run.act, ev: G.EVENTS[0], stalls: Run.roomStalls(run) }, opt || {}));

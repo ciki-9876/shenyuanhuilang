@@ -471,7 +471,15 @@
   }
   /** 木桩试炼结算：每个人的命中、金币、符石、碎片和损失。 */
   function roomsum(d) {
-    const r = d.res, CH = ['队员', '命中', '金币', '符石', '碎片', '损失', '额外奖励'];
+    const r = d.res;
+    if (r.kind === 'trap') {                             // 陷阱躲避：每人按自己的存活时长结算
+      const CH = ['队员', '存活', '挨打', '符石', '碎片', '损失', '额外奖励'], V = G.TRAPS[r.variant];
+      const rows = r.members.map(x => `<tr><td>${CHARS[x.charId].name}</td><td>${x.time.toFixed(1)} 秒${x.out ? '（出局）' : ''}</td><td>${x.hits}</td><td>+${x.soul}</td><td>${x.frag}</td><td>${x.hpLoss ? '−' + x.hpLoss + ' 生命' + (x.soulLoss ? '、−' + x.soulLoss + ' 符石' : '') : '无'}</td><td>${x.tier === 2 ? '精英品质三选一' : x.tier === 1 ? '普通品质三选一' : '—'}</td></tr>`).join('');
+      return `<section class="screen"><div class="panel wide">${head(V.name + ' · 结算', true)}<p class="lede">每活 ${CFG.TRAP_FRAG_EVERY} 秒得 1 片道具碎片；攒到 ${CFG.TRAP_FRAG_TIER1} 片给一次普通品质三选一，活满 ${CFG.TRAP_TIME} 秒且挨打不超过 ${CFG.TRAP_CLEAN_HITS} 次给精英品质三选一。碰到机关扣生命、扣这一间已攒的一成符石；生命归零算出局，结束后以 ${Math.round(CFG.TRAP_REVIVE * 100)}% 生命起身。</p>
+        <table class="codex-table"><tr>${CH.map(h => `<th>${h}</th>`).join('')}</tr>${rows}</table>
+        <div class="row"><button class="btn" data-act="roomdone">继续</button></div></div></section>`;
+    }
+    const CH = ['队员', '命中', '金币', '符石', '碎片', '损失', '额外奖励'];
     const rows = r.members.map(x => `<tr><td>${CHARS[x.charId].name}</td><td>${x.hits}</td><td>+${x.gold}</td><td>+${x.soul}</td><td>${x.frag}</td><td>${x.bad ? '−' + x.hpLoss + ' 生命（打中小可爱 ' + x.bad + ' 次）' : '无'}</td><td>${x.tier === 2 ? '精英品质三选一' : x.tier === 1 ? '普通品质三选一' : '—'}</td></tr>`).join('');
     return `<section class="screen"><div class="panel wide">${head('木桩试炼 · 结算', true)}<p class="lede">打木桩掉金币和符石；每 ${CFG.DUMMY_FRAG_EVERY} 次标准命中掉一片道具碎片（出手快的角色单发按比例折算），碎片攒到 ${CFG.DUMMY_FRAG_TIER1} / ${CFG.DUMMY_FRAG_TIER2} 片，结算时多一次普通 / 精英品质的三选一。打中小可爱会扣金币、掉生命。</p>
       <table class="codex-table"><tr>${CH.map(h => `<th>${h}</th>`).join('')}</tr>${rows}</table>

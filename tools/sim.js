@@ -7,7 +7,7 @@
 const path = require('path');
 globalThis.window = globalThis;
 require(path.join(__dirname, '..', 'js', 'vendor', 'yuka-goal.js'));
-for (const f of ['data', 'util', 'stats', 'meta', 'run', 'logic', 'ai', 'bot', 'minigame']) require(path.join(__dirname, '..', 'js', f + '.js'));
+for (const f of ['data', 'util', 'stats', 'meta', 'run', 'logic', 'ai', 'bot', 'minigame', 'traps']) require(path.join(__dirname, '..', 'js', f + '.js'));
 const G = globalThis.G, DT = 1 / 60;
 
 function memStore() { const m = {}; return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); } }; }
@@ -100,12 +100,12 @@ function playRun(save, seed, skill) {
         const res = G.Run.event(run, ev, ev.options[0].id, save);
         if (res.offer) pickItem(run, save, res.offer === 'legend' ? 2 : 1);
         log.npc = (log.npc || 0) + 1;
-      } else {                                   // 木桩试炼：全队一起打，到点结算
-        const RS = G.roomSim(run, 'dummy', seed + run.rooms * 31);
+      } else {                                   // 玩法房：木桩试炼 / 陷阱躲避 / 解密，全队一起玩，到点结算
+        const kind = run.rnd.weighted(G.CFG.EVENT_MIX), RS = G.roomSim(run, kind, seed + run.rooms * 31);
         for (const o of G.roomApply(run, RS)) pickItemFor(run, save, o.m, o.tier);
-        log.dummy = (log.dummy || 0) + 1;
-        log.dummyHits = (log.dummyHits || 0) + RS.room.res.members.reduce((a, x) => a + x.hits, 0) / RS.heroes.length;
-        log.dummyBad = (log.dummyBad || 0) + RS.room.res.members.reduce((a, x) => a + x.bad, 0) / RS.heroes.length;
+        log[kind] = (log[kind] || 0) + 1;
+        if (kind === 'dummy') { log.dummyHits = (log.dummyHits || 0) + RS.room.res.members.reduce((a, x) => a + x.hits, 0) / RS.heroes.length; log.dummyBad = (log.dummyBad || 0) + RS.room.res.members.reduce((a, x) => a + x.bad, 0) / RS.heroes.length; }
+        if (kind === 'trap') log.trapTime = (log.trapTime || 0) + RS.room.res.members.reduce((a, x) => a + x.time, 0) / RS.heroes.length;
       }
     }
     G.Run.bank(run);

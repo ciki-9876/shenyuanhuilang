@@ -12,7 +12,7 @@
   }
   function gain(S, x, y, d, text, color) { S.fx.push({ type: 'gain', x, y, d, text, color }); }
 
-  /** 开一个房间。kind: 'dummy' 木桩试炼 | 'npc' 奇遇 | 'shop' 商店。opt: { seed, act, ev, stalls }。 */
+  /** 开一个房间。kind: 'dummy' 木桩试炼 | 'trap' 陷阱躲避 | 'puzzle' 解密 | 'npc' 奇遇 | 'shop' 商店。opt: { seed, act, ev, stalls, variant }。 */
   G.createRoom = function (run, kind, opt) {
     opt = opt || {};
     const seed = opt.seed || 1;
@@ -30,6 +30,9 @@
       R.decoys = [];
       for (let i = 0; i < CFG.DUMMY_DECOYS; i++) R.decoys.push(prop(R, 'decoy', R.rnd.range(-HW + 3, HW - 3), R.rnd.range(6, AR.D - 4), 0.55));
       R.tick = tickDummy;
+    } else if (kind === 'trap') {
+      R.variant = opt.variant || G.TRAPS.pick(R); R.dur = CFG.TRAP_TIME; R.tick = G.TRAPS.tick;
+      G.TRAPS.start(S); G.TRAPS[R.variant].init(S, R);
     } else if (kind === 'npc') {
       R.ev = opt.ev; R.npc = prop(R, 'npc', 0, 14, 0.7, { ev: opt.ev.id });
     } else if (kind === 'shop') {
@@ -135,19 +138,19 @@
   /** 限时玩法结束后把结果写回这一局：符石、金币、生命，以及攒够碎片换来的三选一。返回 [{ m, tier }]。 */
   G.roomApply = function (run, S) {
     const R = S.room, mems = G.Run.members(run), out = [];
-    if (R.kind !== 'dummy' || !R.res) return out;
+    if (!R.res) return out;
     R.res.members.forEach((r, i) => {
       const m = mems[i];
       m.soul += Math.round(r.soul * (1 + (m.st.m.soulMul || 0)));
       m.hp = Math.max(1, r.hp);
       if (r.tier > 0) out.push({ type: 'item', m, tier: r.tier });
     });
-    run.gold += Math.round(R.res.gold * (1 + (run.st.m.goldMul || 0)));
+    if (R.res.gold) run.gold += Math.round(R.res.gold * (1 + (run.st.m.goldMul || 0)));
     return out;
   };
   /** 无头模拟用：让机器人替队长把一个限时房间玩完，返回房间状态。 */
-  G.roomSim = function (run, kind, seed) {
-    const S = G.createRoom(run, kind, { seed, act: run.act });
+  G.roomSim = function (run, kind, seed, opt) {
+    const S = G.createRoom(run, kind, Object.assign({ seed, act: run.act }, opt || {}));
     S.heroes[0].ai = roomAI;
     const inp = { aim: null, aimId: 0, move: null, fire: false, alt: false, skills: [], ult: false, hold: {}, release: [] };
     for (let t = 0; t < 120 && !S.room.over; t += 1 / 60) { S.heroes[0].ai(S, inp, S.heroes[0]); G.step(S, inp, 1 / 60); S.fx.length = 0; }
@@ -181,7 +184,8 @@
         const ang = h.id * 1.571 + R.t * 0.25, tx = clampX(d.x + Math.cos(ang) * 8), td = clampD(d.d + Math.sin(ang) * 8), mx = tx - p.x, md = td - p.d, ml = Math.hypot(mx, md);
         if (ml > 1.2) o.move = { x: mx / ml, d: md / ml };
       }
-    } else if (!h.isLeader) {                               // 队长由玩家操控；队友跟着队长走，但各站各的位置（围着队长 2.6 米一人一个方向），不挤成一团
+    } else if (R.kind === 'trap') G.TRAPS.ai(S, o, h);      // 陷阱房：自己躲机关
+    else if (!h.isLeader) {                               // 队长由玩家操控；队友跟着队长走，但各站各的位置（围着队长 2.6 米一人一个方向），不挤成一团
       const L = S.p, a = h.id * 2.094 + 0.6, mx = clampX(L.x + Math.cos(a) * 2.6) - p.x, md = clampD(L.d + Math.sin(a) * 2.6) - p.d, ml = Math.hypot(mx, md);
       if (ml > 0.8) o.move = { x: mx / ml, d: md / ml };
     }

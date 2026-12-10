@@ -9,6 +9,7 @@
     if (!panel) {                                   // 人在房间里：木桩房快进，奇遇 / 商店走到对象旁边按空格
       if (R.over) return 'room settling';
       if (R.kind === 'dummy') { d.auto(true); d.ff(40); return 'room dummy'; }
+      if (R.kind === 'trap' || R.kind === 'puzzle') { d.auto(true); d.ff(60); return 'room ' + R.kind; }      // 限时玩法：让机器人替队长玩到结算
       if (R.kind === 'npc') { S.p.x = R.npc.x; S.p.d = R.npc.d - 2; window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true })); return 'room npc'; }
       R._seen = R._seen || {};
       const st = R.stalls.find(s => !R._seen[s.i]);

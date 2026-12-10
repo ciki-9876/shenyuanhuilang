@@ -359,13 +359,14 @@
     let title = '', sub = '';
     if (R.kind === 'dummy') { title = '木桩试炼'; sub = '剩余 ' + Math.max(0, Math.ceil(R.dur - R.t)) + ' 秒 · 打木桩掉金币和碎片，别打小可爱'; }
     else if (R.kind === 'npc') { title = '奇遇'; sub = '走到对方身边，按空格交谈'; }
+    else if (R.kind === 'trap') { title = '陷阱躲避 · ' + G.TRAPS[R.variant].name; sub = '剩余 ' + Math.max(0, Math.ceil(R.dur - R.t)) + ' 秒 · 活到最后奖励越高，碰到机关掉血又掉钱'; }
     else { title = '商店'; sub = '走到摊位旁，按空格交易'; }
     ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.font = `900 ${(24 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(title, W / 2 + 1, 31);
     ctx.fillStyle = '#ffcf73'; ctx.fillText(title, W / 2, 30);
     ctx.font = `700 ${(13 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(sub, W / 2 + 1, 65);
     ctx.fillStyle = '#efe9dc'; ctx.fillText(sub, W / 2, 64);
-    if (R.kind === 'dummy') {
+    if (R.dur) {                                        // 限时玩法（木桩、陷阱）都有倒计时条
       const w = Math.min(420, W * 0.36), x = W / 2 - w / 2, y = 88 * px;
       ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(x - 1, y - 1, w + 2, 6 * px + 2);
       ctx.fillStyle = '#ffcf73'; ctx.fillRect(x, y, w * Math.max(0, 1 - R.t / R.dur), 6 * px);
@@ -376,7 +377,7 @@
       if (!h.alive) continue;
       const q = V.project(h.x, 2.45, h.d);
       if (!q.ok) continue;
-      labs.push({ x: q.x, y: q.y, txt: R.kind === 'dummy' ? `命中 ${h.stat.hits} · 碎片 ${h.stat.frag}` : G.CHARS[h.charId].name + (h.isLeader ? '（你）' : ''), col: h.isLeader ? '#ffffff' : G.EL[h.el].color });
+      labs.push({ x: q.x, y: q.y, txt: R.kind === 'dummy' ? `命中 ${h.stat.hits} · 碎片 ${h.stat.frag}` : R.kind === 'trap' ? `存活 ${h.stat.time.toFixed(0)} 秒 · 挨打 ${h.stat.hits}` : G.CHARS[h.charId].name + (h.isLeader ? '（你）' : ''), col: h.isLeader ? '#ffffff' : G.EL[h.el].color });
     }
     for (let i = 0; i < labs.length; i++) for (let j = 0; j < i; j++) if (Math.abs(labs[i].x - labs[j].x) < 120 && Math.abs(labs[i].y - labs[j].y) < 16) labs[i].y = labs[j].y - 17;      // 站得近时把标签错开
     for (const l of labs) {

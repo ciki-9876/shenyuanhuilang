@@ -70,6 +70,15 @@
       FOLLOW_D: 5,                    // 队友离队长超过几米就往回靠
       EMPTY_ESCAPE: 0.7,              // 场上清空、门开着时的逃生分
     },
+    // 事件房的玩法分布：木桩试炼 / 陷阱躲避 / 解密（奇遇 NPC 之后迁到安全屋）
+    EVENT_MIX: [['dummy', 25], ['trap', 40], ['puzzle', 35]],
+    // 陷阱躲避（js/traps.js）：活满 TRAP_TIME 秒碎片最多，中途出局的拿得少
+    TRAP_TIME: 40, TRAP_INV: 0.9, TRAP_SLOW_T: 1.5, TRAP_KNOCK: 2.2,      // 碰到机关后的无敌时间 / 减速时间 / 弹开距离
+    TRAP_SOUL: 2, TRAP_BASE_SOUL: 20, TRAP_SOUL_LOSS: 0.1, TRAP_REVIVE: 0.25,      // 每秒攒的符石 / 保底 / 被打一次扣掉已攒的几成 / 出局后起身的生命比例
+    TRAP_FRAG_EVERY: 5, TRAP_FRAG_TIER1: 5, TRAP_FRAG_TIER2: 8, TRAP_CLEAN_HITS: 1,      // 每活 5 秒 1 片碎片；5 片普通三选一；8 片（活满）且挨打不超过 1 次才有精英三选一
+    TRAP_AI_REACT: 0.3, TRAP_AI_LAPSE: 0.05, TRAP_AI_LAPSE_T: 0.8,      // 两次判断的间隔 / 每次判断有多大概率走神 / 走神多久                                                   // AI 队友两次判断之间的间隔（秒）：不是每帧都反应得过来
+    TRAP_FOG_DPS: 0.06,                                                    // 毒雾：每秒掉 6% 生命上限
+    TRAP_DMG: { pendulum: 0.12, belt: 0.12, spinner: 0.08, boulder: 0.16, laser: 0.14 },      // 各种机关一下打掉多少生命上限
     MOB_HP: 0.15,                   // 小怪生命倍率（数量是旧版的 5 倍以上，单只必须很脆，一两下就倒）
     ELITE_HP: 1.0, ELITE_ATK: 1.1, ELITE_SC: 1.25,       // 高强度变体被当成精英时的生命 / 攻击 / 体型加成
     ELITE_BASE_HP: 0.6,             // 石像巨像这类「天生精英」的生命倍率（房间里精英多了，单只不能像以前那么厚）
