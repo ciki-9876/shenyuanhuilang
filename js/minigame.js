@@ -37,7 +37,7 @@
       R.variant = opt.variant || G.PUZZLES.pick(R); R.dur = CFG.PUZ_TIME; R.tick = G.PUZZLES.tick;
       G.PUZZLES.start(S);
     } else if (kind === 'safe') {                      // 安全屋：左边常规商人，右边奇遇对象（黑市 / 福星是摊位，其余是 NPC），正前方是出口
-      R.stalls = opt.stalls; R.npcDone = false;
+      R.stalls = opt.stalls; R.npcDone = false; R.enc = opt.npc || null;
       R.stalls.forEach((st, i) => { st.i = i; st.x = i ? 7 : -7; st.d = 16; st.taken = {}; prop(R, 'stall', st.x, st.d, 1.6, { stall: i, kind: st.type }); });
       if (opt.npc && opt.npc !== 'black' && opt.npc !== 'fortune') { R.ev = G.EVENTS.find(e => e.id === opt.npc); R.npc = prop(R, 'npc', 7, 13.5, 0.7, { ev: opt.npc }); }      // 黑市 / 福星是摊位，没有站着说话的 NPC
       R.exit = prop(R, 'exit', 0, 19, 1.3);

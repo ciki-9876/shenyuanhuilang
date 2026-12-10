@@ -169,6 +169,20 @@
     return out;
   };
 
+  // ---------------------------------------------------------------- 遗物卡上的「买了会变多少」
+  const INT_KEYS = { lmbCount: 1, rmbCount: 1, qCount: 1, wCount: 1, eCount: 1, ultMulti: 1, lmbEnergy: 1, rmbEnergy: 1, qEnergy: 1, wEnergy: 1, eEnergy: 1, ultRefund: 1, ultEnergy: 1, linkJumps: 1, pullRange: 1 };
+  /** 买了这件遗物之后，它改的那几个修正键会从多少变成多少（「+34% → +51%」）。给遗物卡显示用。 */
+  Run.itemDelta = function (run, m, it, rar) {
+    const zero = ST.newMods(), probe = ST.newMods(), now = Run.mods(run, m), after = Run.mods(run, m), out = [];
+    it.apply(probe, rar); it.apply(after, rar);
+    for (const k in probe) {
+      if (k === 'dmg' || probe[k] === zero[k]) continue;
+      const f = v => INT_KEYS[k] ? String(Math.round(v * 10) / 10) : (v >= 0 ? '+' : '') + Math.round(v * 100) + '%';
+      out.push(f(now[k]) + ' → ' + f(after[k]));
+    }
+    return out.join('；');
+  };
+
   // ---------------------------------------------------------------- 队友（和模拟里的机器人）怎么自己挑
   const SLOTS = ['lmb', 'rmb', 'q', 'w', 'e', 'r'];
   /** 某个队员的技能按「该先投谁」排序：叠得多的优先，其次是有圣物的。 */
@@ -205,7 +219,7 @@
     const level = node.type === 'boss' ? A.bossLv : A.lv[0] + Math.round((A.lv[1] - A.lv[0]) * node.layer / (MAP_H - 1));
     // 队伍越大怪越多、越硬：普通房间按人数加量加血，精英 / 首领加得更多，攻击也略涨（一个人时都是 1）
     const n = 1 + (run.mates ? run.mates.length : 0), cs = 1 + CFG.TEAM_ROOM * (n - 1), hs = 1 + CFG.TEAM_BOSS * (n - 1), hn = 1 + CFG.TEAM_HP * (n - 1), as = 1 + CFG.TEAM_ATK * (n - 1);
-    if (node.type === 'boss') return { type: 'boss', level, depth, boss: A.boss, adds: R.boss.adds * n, addsEvery: R.boss.addsEvery, addWaves: R.boss.waves, hpScale: hs * CFG.BOSS_HP, hpScaleN: hn, atkScale: as };
+    if (node.type === 'boss') return { type: 'boss', level, depth, boss: A.boss, adds: R.boss.adds * n, addsEvery: R.boss.addsEvery, addWaves: R.boss.waves, hpScale: hs * CFG.BOSS_HP[Math.min(2, run.act)], hpScaleN: hn, atkScale: as };
     // 小怪 + 精英 10:1：小怪随进度涨到 100 只封顶，精英 1–10 只；精英房一半小怪、精英更多
     let mobs = Math.min(R.battle.max, Math.round((R.battle.base + R.battle.perLayer * node.layer + R.battle.perAct * run.act) * cs));
     let elites = U.clamp(Math.round(mobs / 10), 1, R.battle.maxElites);
@@ -291,14 +305,29 @@
    *  每次进安全屋按「这一章还差几次 / 还剩几次安全屋」的概率掷骰，章末刚好用完（不会多也不会少）。
    *  奇遇 NPC：黑市 / 福星是摊位，其余是站着说话的事件 NPC（医师、赌局、祭坛、迷途、铁匠、旅人）。
    *  还要在进安全屋前调一次 Run.endRoom(run)：保底（gifts）看的就是它记下的「连续几间房没拿到」。 */
-  Run.safeHouse = function (run) {
-    const left = MAP_H - 1 - run.layer;                 // 这一章还要进几次安全屋（含这一次）：剩下的层 + 首领
-    const s = run.safe && run.safe.act === run.act ? run.safe : (run.safe = { act: run.act, left: CFG.SAFE_NPC_PER_ACT });
+  function safePlan(run, node) {
+    const boss = node.type === 'boss', act = boss ? run.act + 1 : run.act;                 // 首领之后的那间安全屋算下一章的第一次
+    if (act >= CFG.ACTS.length) return { act, s: null, npc: null };
+    const left = MAP_H - 1 - (boss ? -1 : node.layer);          // 这一章还要进几次安全屋（含这一次）：剩下的层 + 首领
+    const s = run.safe && run.safe.act === act ? run.safe : { act, left: CFG.SAFE_NPC_PER_ACT };
     let npc = null;
-    if (s.left > 0 && run.rnd() < s.left / left) { s.left--; npc = run.rnd.weighted(CFG.SAFE_NPC_MIX); }
-    const gifts = Run.members(run).filter(m => m.dry >= CFG.PITY_ROOMS).map(m => m.charId);      // 保底：连续 PITY_ROOMS 间房没拿到强化道具的人，商人白送一件
+    if (s.left > 0) {
+      let h = 0; for (const ch of node.id) h = (h * 31 + ch.charCodeAt(0)) | 0;
+      const rnd = U.rng(Math.floor(U.hash(run.seed, h) * 4294967296));      // 每间房一个自己的随机源：不占全局随机数，预告和兑现掷出同一件事
+      if (rnd() < s.left / left) npc = rnd.weighted(CFG.SAFE_NPC_MIX);
+    }
+    return { act, s, npc };
+  }
+  /** 只看不改：这间房之后的安全屋会碰上什么奇遇（地图上预告用）。进了这间房之后 Run.safeHouse 兑现的就是它。 */
+  Run.peekSafe = function (run, node) { return node ? safePlan(run, node).npc : null; };
+  Run.safeHouse = function (run) {
+    const node = Run.node(run, run.cur) || { type: 'battle', layer: run.layer, id: run.act + '-' + run.layer + '-x' }, pl = safePlan(run, node);
+    if (pl.s) { run.safe = pl.s; if (pl.npc) pl.s.left--; }
+    const npc = pl.npc, gifts = Run.members(run).filter(m => m.dry >= CFG.PITY_ROOMS).map(m => m.charId);      // 保底：连续 PITY_ROOMS 间房没拿到强化道具的人，商人白送一件
     return { stalls: [{ type: 'regular' }].concat(npc === 'black' || npc === 'fortune' ? [{ type: npc }] : []), npc, gifts };
   };
+  /** 刷新一次常规货架的价钱：同一间安全屋里每刷一次涨 50%，随幕数涨。 */
+  Run.rerollCost = function (run, stall) { const k = CFG.SHOP; return Math.round(k.reroll * (1 + 0.5 * (stall.rerolls || 0)) * k.actMul ** run.act / 5) * 5; };
   /** 某个摊位对某名队员的货架。常规：遗物三选一 + 药剂；黑市：异变遗物 + 异变圣物；福星：三选一的免费赠礼。 */
   Run.stallStock = function (run, stall, m) {
     const am = CFG.SHOP.actMul ** run.act, rd = v => Math.round(v * am / 5) * 5;      // 越往后的章节越贵（钱袋也越多）
@@ -311,6 +340,6 @@
     if (stall.type === 'fortune') return { type: 'fortune', gifts: [{ kind: 'item', label: '一件遗物', sub: '普通品质三选一' }, { kind: 'soul', label: '80 符石', sub: '局内货币' }, { kind: 'heal', label: '回复 30% 生命', sub: '' }], taken: !!stall.taken && stall.taken[m.charId] };
     // 越买越贵：第 1/2/3 件递增；这个队员每多 1 件道具（圣物 + 遗物）再涨一截，免得前期一口气把好东西买光
     const n = m.relics.length + m.items.length, k = CFG.SHOP;
-    return { type: 'regular', offers: Run.offerItems(run, 1, m).map((o, i) => ({ item: o.item, key: o.key, rar: o.rar, price: rd(k.base * (1 + k.step * i) * (1 + k.perPiece * n)) })), potion: { price: rd(k.potion), heal: 0.35 } };
+    return { type: 'regular', offers: Run.offerItems(run, 1, m).map((o, i) => ({ item: o.item, key: o.key, rar: o.rar, price: rd(k.base * (1 + k.step * i) * (1 + k.perPiece * n)) })), potion: { price: rd(k.potion), heal: 0.35 }, reroll: Run.rerollCost(run, stall) };
   };
 })(globalThis.G = globalThis.G || {});

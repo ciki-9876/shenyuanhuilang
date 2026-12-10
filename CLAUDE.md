@@ -39,12 +39,13 @@
 - 异变道具要能被查到、能生效，但不进常规三选一：`Run.relicsOf` / `Run.itemsOf` 包含它们，`Run.offerRelics` / `Run.offerItems` / `Run.rest` 过滤掉 `mut`
 - 同一件遗物最多叠 `CFG.ITEM_STACK_MAX` 层：`Run.stacks(m, id)` 数层数，`Run.takeItem` / `Run.offerItems` / `Run.rest` / 黑市货架都按它过滤；`Run.mods` 逐条 apply，所以数值自然叠加
 - 三选一偏向已经在投的技能（`Run.offerItems`）：主技能权重 8、其他叠过的技能 4、通用 2、别的 1，已有一层的再 ×1.5；三张里至少一张是主技能的
+- 遗物卡上的「买了之后」来自 `Run.itemDelta`；`h.itemN` / `h.itemMax`（各技能投了几件、叠满几件）驱动技能栏的「×N」和角色身边环绕的光点
 
 ## 战斗房（第十一版）
 
 - 波次导演在 `logic.js` 的 `director`：用 `S.wave`（第几波、这一波还剩多少小怪 / 精英），总数按 `spec.count` / `spec.elites`。开场最后一波要拿余数，否则会多刷。阴影出现后进入循环（`looping`）：场上没满 100 只就继续刷下一波，刷到一半满了，这一波剩下的作废。不要再用 `toSpawn` 判胜负
 - 缩圈状态在 `S.ring`：`countdown`（倒计时）→ `shrink`（缩圈）→ `open`（收到最小）。阴影伤害和开门判定在 `ringStep`；战斗房的胜负只由逃生门决定（自定义波次仍然清场即胜）
-- 钱袋在 `S.bags`：击杀时掉落（爆炸连带死的不掉），拾取记到 `h.bagSoul`，战斗结束时由 `main.js` / `tools/sim.js` 写回成员的符石。拾取时发 `gain` 事件（带 `hero` 和 `coin`），`numbers.js` 的 `drawGains` 画金币图标 + 数值
+- 钱袋在 `S.bags`：击杀时掉落（爆炸连带死的不掉）；队长离钱袋 `CFG.BAG.leaderFirst` 米以内时队友不捡（留给队长），拾取记到 `h.bagSoul`，战斗结束时由 `main.js` / `tools/sim.js` 写回成员的符石。拾取时发 `gain` 事件（带 `hero` 和 `coin`），`numbers.js` 的 `drawGains` 画金币图标 + 数值
 - 进了逃生门的人 `h.escaped`：怪不再以他为目标、不再挤他、伤害对他无效、人站定不动。改 `nearestHero` / `collide` / `hurt` / `hurtPct` 时别漏了这个判断
 - 精英：`spawn(S, type, { elite: true })` 把头领级变体当精英（更壮、更痛、更大），池子在 `elitePool`；石像巨像这类天生精英用 `CFG.ELITE_BASE_HP`
 - 攻击倍率：出生时记在 `e.atkMul`（小怪 `CFG.MOB_ATK`、变体精英 `CFG.ELITE_ATK`、其余 1），近战、落点、爆炸、弹道都乘它——`hurt` 的两条路都吃队伍倍率和 `atkMul`。一百只小怪围上来时「单只打人不疼」是硬要求
@@ -52,6 +53,7 @@
 - 决策层：`ai.js` 用 Yuka 的 goal 模块（`js/vendor/yuka-goal.js`，MIT，别改 vendor 里的代码）做打分仲裁，四个候选的分数在 `scores()`，阈值在 `CFG.AI`。`G.AI.intent(S, h)` 每帧调用、每 0.5 秒重新仲裁；全 0 分时退回打架。浏览器里用 `G.debug.ai()` 看当前意图和分数
 - 敌人模型在 `makeView` 里过一遍 `mergeStatic`：同一组里同材质的静态网格并成一个（按种类缓存几何），动画直接引用的网格保持独立。`V.checkMerge(类型)` 自检合并前后每个三角形的重心一致
 - 画面：`view.js` 的 `syncRing`（阴影环、逃生门、钱袋），`numbers.js` 的 `drawRing`（顶部状态和逃生门标签）。`drawRing` 里别用 `W` 做局部变量名——那是画布宽度
+- 首领：`CFG.BOSS_HP` 按幕给生命倍率，`CFG.BOSS_MOD_GAP` 拉长模组间隔。首领模组的伤害是按生命上限的百分比结算的（`hurtPct`），改它等于改招式数值，先问福九
 - 数值在 `data.js` 的 `CFG.MOB_HP` / `MOB_ATK` / `ELITE_*` / `BOSS_HP` / `WAVES` / `WAVE_*` / `RING_*` / `PORTAL_R` / `BAG` / `TEAM_ROOM` / `ROOM`；改完跑 `node tools/battletest.js`
 
 ## 陷阱躲避（事件房）
@@ -89,6 +91,8 @@
 - 休整的冥想给符石（`CFG.REST_SOUL`），不再直接给遗物
 - 改完跑 `node tools/roomtest.js` 和 `node tools/economy.js`
 - 不用走到摊位前：安全屋里按 B 直接开常规商人的货架（`openStall(0)`）；货架按 `Run.itemScore` 排序，遗物卡上标「主技能」「能解锁」
+- 刷新货架：`Run.rerollCost(run, stall)`（`CFG.SHOP.reroll`，同一间安全屋里每刷一次涨 50%），`main.js` 的 `case 'reroll'` 换一批 `ctx.shop`。模拟里的机器人买得起的里面没有主技能 / 第二技能遗物时会刷一次
+- 奇遇预告：`Run.peekSafe(run, node)` 只看不改，地图上每个可选节点标出「→ 黑市」；`Run.safeHouse` 兑现的是同一件事（随机源是「种子 + 房间 id」，不占全局随机数）
 
 ## 队友自己挑
 
@@ -96,6 +100,11 @@
 - `Run.plan` / `Run.itemScore` / `Run.autoItem` / `Run.autoRelic` 是纯逻辑，`tools/sim.js` 用的是同一套（队长在「第三个技能的圣物」上传 `skipWeak`）
 - 福星给队友的赠礼也走 `Run.autoItem`，不弹面板
 - 玩家可见的文案不要写回星铁的叫法（见下方「用语」）
+
+## 新手提示
+
+- `main.js` 的 `hint(key, text, sec)`：每条只出现一次（`Meta.hintDone` 记在存档里），显示在顶部提示条（`UI.hint`，传 null 收起）。触发点：第一间战斗房（移动和攻击）、倒计时、逃生门、第一间安全屋、第一次三选一、第一次保底
+- `G.debug.hints(false)` 全部关掉，`G.debug.hints(true)` 重置（下次遇到时再出现）。加新提示就加一个触发点和一句不超过两行的话，别做成弹窗
 
 ## 飘字与镜头抖动
 
@@ -132,6 +141,7 @@
    - 测按住预览：先用 `G.debug.spawn(类型, x, 距离)` 摆好怪物，再派发 `keydown`（或右键 `mousedown`），等几百毫秒后 `G.debug.freeze(true)` 再截图——不定格的话截图前后画面会变
    - 测队伍：控制台里 `G.Meta.save.team = ['rin','jin','lan']` 再 `G.debug.act('start')`；或者 `TEAM=1 node tools/sim.js 6 17 0.5` 跑四人队
    - 测房间：`G.debug.room('dummy')` 木桩试炼（`G.debug.auto(true)` 后 `G.debug.ff(40)` 直接到结算）、`G.debug.room('safe')` 安全屋（`{ npc: 'healer' }`、`{ stalls: [{ type: 'black' }] }`）；走到 NPC / 摊位 / 出口旁按空格互动
+   - 新手提示：`G.debug.hints(false)` 关掉、`hints(true)` 重置
    - 试玩记录：`G.debug.playtest(true)`（或网址加 `?playtest`），结算界面会多一块「这一局的时间都花在哪」；性能：`G.debug.perf(true)` 加 `G.debug.stress(100)`；模型合并自检：`G.V.checkMerge('skeleton')`
    - 整局回归：`tools/regress.sh`（驱动脚本 `tools/drive.js` 认得所有界面，遇到不认识的界面就停；跑的时候不要用浏览器做别的事）
    - 测怪物机制：主菜单进「波次模拟」，切到「自定义」勾几只怪，点「开打这一波」；或者在控制台用 `G.debug.act('wave', 'tab:custom')`、`G.debug.act('wavec', 'sk_mage:1')`、`G.debug.act('wavestart')`

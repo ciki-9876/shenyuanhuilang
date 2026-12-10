@@ -32,6 +32,15 @@
     try { Meta.store.setItem(KEY, JSON.stringify(Meta.save)); } catch (e) { /* 存储满了就算了，不影响本局 */ }
   };
   Meta.reset = function () { Meta.save = Meta.newSave(); Meta.persist(); };
+  /** 新手提示：每条只出现一次（记在存档里）。第一次看到返回 false，之后返回 true。 */
+  Meta.hintDone = function (key) {
+    const s = Meta.save;
+    if (!s.hints) s.hints = {};
+    if (s.hints[key]) return true;
+    s.hints[key] = 1; Meta.persist();
+    return false;
+  };
+  Meta.resetHints = function () { Meta.save.hints = {}; Meta.persist(); };
   Meta.relic = function (id) { return Meta.save.relics.find(r => r.id === id) || null; };
 
   // ---------------------------------------------------------------- 装备

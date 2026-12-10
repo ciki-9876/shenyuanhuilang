@@ -157,8 +157,10 @@
     spin.rotation.x = -Math.PI / 2; spin.position.y = 0.9; spin.scale.setScalar(0.36); spin.visible = false;
     const ward = new THREE.Mesh(geo.sphere, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
     ward.position.y = 0.95; ward.scale.set(0.85, 1.15, 0.85); ward.visible = false;
+    const pips = [];                                       // 叠满（2 层）的遗物：每件一颗环绕的光点，最多显示 6 颗
+    for (let j = 0; j < 6; j++) { const p = new THREE.Mesh(geo.dodeca, new THREE.MeshBasicMaterial({ color: 0xffd76a, fog: false })); p.scale.setScalar(0.085); p.visible = false; g.add(p); pips.push(p); }
     g.add(shadow, ring, aura, spin, ward);
-    g.userData = { charId, body, head, armL, armR, st, crystal: cr, crystalMat: cm, staffLight: sl, kick: 0, aura, spin, ward, wardT: 0 };
+    g.userData = { charId, body, head, armL, armR, st, crystal: cr, crystalMat: cm, staffLight: sl, kick: 0, aura, spin, ward, wardT: 0, pips };
     g.visible = false; scene.add(g);
     return g;
   }
@@ -175,6 +177,8 @@
       ud.armR.rotation.x = -0.9 - h.charge * 0.5 + ud.kick * 0.5;
       ud.st.position.z = 0.28 + ud.kick * 0.12;
       ud.crystal.rotation.y = time * (2 + h.charge * 14);
+      const np = Math.min(6, h.itemMax || 0);
+      for (let j = 0; j < 6; j++) { const p = ud.pips[j]; p.visible = j < np; if (j < np) { const a = time * 1.5 + j * 6.283 / np; p.position.set(Math.cos(a) * 0.95, 1.05 + Math.sin(time * 3 + j) * 0.07, Math.sin(a) * 0.95); p.rotation.y = time * 3; } }
       const cs = 1 + h.charge * 0.9 + Math.sin(time * 6) * 0.04;
       ud.crystal.scale.set(cs, cs * 1.6, cs);
       ud.crystalMat.color.setRGB(0.62 + h.charge * 0.38, 0.91 - h.charge * 0.3, 1 - h.charge * 0.65);

@@ -20,7 +20,7 @@ for (let a = 0; a < 3; a++) {
   if (!rs.length) continue;
   const inc = k => f0(mean(rs, r => A(r).income[k])), sp = k => f0(mean(rs, r => A(r).spend[k]));
   console.log(`  第 ${a + 1} 幕（${rs.length} 局）：房间 ${KINDS.map(k => k + ' ' + f1(mean(rs, r => A(r).rooms[k] || 0))).join(' / ')}`);
-  console.log(`    收入：钱袋 ${inc('bags')}，玩法房 ${inc('play')}，奇遇 ${inc('npc')}，其他 ${inc('misc')}  ｜  支出：常规商人 ${sp('shop')}，黑市 ${sp('black')}，药剂 ${sp('potion')}  ｜  章末剩 ${f0(mean(rs, r => A(r).endSoul))} 符石`);
+  console.log(`    收入：钱袋 ${inc('bags')}，玩法房 ${inc('play')}，奇遇 ${inc('npc')}，其他 ${inc('misc')}  ｜  支出：常规商人 ${sp('shop')}，黑市 ${sp('black')}，药剂 ${sp('potion')}，刷新货架 ${sp('reroll')}  ｜  章末剩 ${f0(mean(rs, r => A(r).endSoul))} 符石`);
   console.log(`    道具 ${f1(mean(rs, r => A(r).endPieces))} 件：${SRC.map(k => k + ' ' + f1(mean(rs, r => A(r).pieces[k]))).join('，')}`);
 }
 

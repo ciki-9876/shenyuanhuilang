@@ -373,7 +373,7 @@
     else if (R.kind === 'npc') { title = '奇遇'; sub = '走到对方身边，按空格交谈'; }
     else if (R.kind === 'trap') { title = '陷阱躲避 · ' + G.TRAPS[R.variant].name; sub = '剩余 ' + Math.max(0, Math.ceil(R.dur - R.t)) + ' 秒 · 活到最后奖励越高，碰到机关掉血又掉钱'; }
     else if (R.kind === 'puzzle') { title = '解密 · ' + G.PUZZLES[R.variant].name; sub = '剩余 ' + Math.max(0, Math.ceil(R.dur - R.t)) + ' 秒 · ' + G.PUZZLES[R.variant].hint; }
-    else { title = '安全屋'; sub = '按 B 打开货架 · 走到奇遇对象旁按空格 · 走到出口离开'; }
+    else { title = '安全屋' + (R.enc && G.SAFE_NAMES[R.enc] ? ' · ' + G.SAFE_NAMES[R.enc] : ''); sub = '按 B 打开货架 · 走到奇遇对象旁按空格 · 走到出口离开'; }
     ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.font = `900 ${(24 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(title, W / 2 + 1, 31);
     ctx.fillStyle = '#ffcf73'; ctx.fillText(title, W / 2, 30);

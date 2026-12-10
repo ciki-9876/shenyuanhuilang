@@ -117,6 +117,25 @@ for (const team of [false, true]) {
   console.log('单人开局圣物', G.Run.autoRelic(solo, solo, true, s) && solo.relics.length, '件；一件遗物都没有时 autoItem 给 40 符石：', (() => { const r2 = G.Run.create(fresh(false), 'erin', 33); for (const it of G.Run.itemsOf('erin')) { if (!it.mut) { G.Run.takeItem(r2, it.id + '@0', s, r2); G.Run.takeItem(r2, it.id + '@0', s, r2); } } const before = r2.soul, o = G.Run.autoItem(r2, r2, 1, s); return o === null && r2.soul === before + 40; })());
 }
 
+// 可玩性优化 P1：奇遇预告、刷新货架、遗物卡的边际变化
+{
+  const s = fresh(false), run = G.Run.create(s, s.active, 41);
+  let same = 0, n = 0; const seen = {};
+  for (const act of run.map) for (const row of act) for (const nd of row) {
+    if (nd.type === 'boss' && nd.act === 2) continue;                  // 最终首领之后没有安全屋
+    const peek = G.Run.peekSafe(run, nd);
+    run.act = nd.act; run.cur = nd.id; run.layer = nd.layer;          // 假装进了这间房
+    const sh = G.Run.safeHouse(run);
+    n++; if (sh.npc === peek) same++; if (peek) seen[peek] = (seen[peek] || 0) + 1;
+  }
+  console.log(`奇遇预告：${n} 个房间，预告和兑现一致 ${same}（应相等）；预告到的奇遇`, JSON.stringify(seen));
+  run.act = 0; const c0 = G.Run.rerollCost(run, { type: 'regular' }); run.act = 2; const c2 = G.Run.rerollCost(run, { type: 'regular' }), c2b = G.Run.rerollCost(run, { type: 'regular', rerolls: 1 }); run.act = 0;
+  console.log('刷新货架：第一幕', c0, '→ 第三幕', c2, '；第三幕第二次', c2b);
+  const it = G.Run.itemsOf(run.charId).find(x => x.id === run.charId + '_q_dmg'), d0 = G.Run.itemDelta(run, run, it, 0);
+  G.Run.takeItem(run, it.id + '@0', s, run);
+  console.log('遗物卡的边际变化：没有时「' + d0 + '」| 已有 1 层时「' + G.Run.itemDelta(run, run, it, 0) + '」');
+}
+
 // 安全屋的房间：商人、奇遇 NPC、出口
 {
   const s = fresh(false), run = G.Run.create(s, s.active, 9);

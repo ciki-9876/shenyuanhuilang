@@ -59,7 +59,7 @@ const newLog = () => ({
   battles: 0, time: 0, timeByAct: [0, 0, 0], battlesByAct: [0, 0, 0], hurtByAct: [0, 0, 0], kills: 0, bags: 0, left: 0, safe: 0, npc: 0, black: 0, fortune: 0,
   gaps: [], maxDry: 0, boss: [], gifts: {}, taken: [0, 0, 0], ring: [0, 0, 0], by: [0, 1, 2].map(() => ({ normal: 0, elite: 0, boss: 0 })), self: [0, 0, 0], dot: [0, 0, 0],
   act: [0, 1, 2].map(() => ({
-    rooms: {}, income: { bags: 0, play: 0, npc: 0, misc: 0 }, spend: { shop: 0, black: 0, potion: 0 },
+    rooms: {}, income: { bags: 0, play: 0, npc: 0, misc: 0 }, spend: { shop: 0, black: 0, potion: 0, reroll: 0 },
     pieces: { start: 0, boss: 0, chest: 0, play: 0, rest: 0, fortune: 0, npc: 0, shop: 0, black: 0, pity: 0 }, endSoul: 0, endPieces: 0,
   })),
 });
@@ -70,8 +70,12 @@ function safeHouse(run, save, log, led) {
   log.safe++;
   for (const id of sh.gifts) { const m = mems.find(x => x.charId === id); log.gifts[id] = (log.gifts[id] || 0) + 1; if (pickItemFor(run, save, m, 1)) led.got(m, 'pity'); }
   for (const st of sh.stalls) for (const m of mems) {
-    const stock = G.Run.stallStock(run, st, m);
+    let stock = G.Run.stallStock(run, st, m);
     if (stock.type === 'regular') {
+      // 买得起的里面没有主技能 / 第二技能的遗物：刷新一次（每间安全屋每个队员最多一次）
+      if (!st.rerolls && m.soul >= stock.reroll + Math.min.apply(null, stock.offers.map(o => o.price)) && !stock.offers.some(o => m.soul >= o.price && G.Run.itemScore(m, o.item, o.rar) >= 6)) {      // 刷新完还买得起最便宜的那件才刷
+        m.soul -= stock.reroll; st.rerolls = 1; led.spend(m, 'reroll', stock.reroll); stock = G.Run.stallStock(run, st, m); log.rerolls = (log.rerolls || 0) + 1;
+      }
       if (m.hp / m.hpMax < 0.6 && m.soul >= stock.potion.price) { m.soul -= stock.potion.price; G.Run.heal(run, stock.potion.heal, m); led.spend(m, 'potion', stock.potion.price); }
       for (;;) {
         let best = null, bs = -1;

@@ -26,6 +26,10 @@
       inp: { aim: null, move: { x: 0, d: 0 }, fire: false, alt: false, skills: [], ult: false, hold: {}, release: [] },
       ai: null,
     };
+    // 这个队员在各技能上投了多少件遗物、叠满（2 层）的有几件：技能栏的「×N」和角色身边环绕的光点用
+    const itN = { lmb: 0, rmb: 0, q: 0, w: 0, e: 0, r: 0 }, allIt = G.Run.itemsOf(mem.charId), cnt = {};
+    for (const k of mem.items) { const id = k.slice(0, k.lastIndexOf('@')); cnt[id] = (cnt[id] || 0) + 1; const it = allIt.find(x => x.id === id); if (it && it.slot) itN[it.slot]++; }
+    h.itemN = itN; h.itemMax = Object.keys(cnt).filter(id => cnt[id] >= CFG.ITEM_STACK_MAX).length;
     // 星魂「起手式」「霜甲」：开战就带能量、技力、护盾
     h.energy = Math.min(h.st.energyMax, h.st.m.startEnergy);
     h.sp = Math.min(CFG.SP_MAX, CFG.SP_MAX + h.st.m.startSP);
@@ -934,7 +938,8 @@
     const keep = [];
     for (const b of S.bags) {
       let best = null, bd = CFG.BAG.pick;
-      for (const h of S.heroes) { if (!h.alive) continue; const d = Math.hypot(h.x - b.x, h.d - b.d); if (d < bd) { bd = d; best = h; } }
+      const L = S.p, nearLeader = L.alive && Math.hypot(L.x - b.x, L.d - b.d) <= CFG.BAG.leaderFirst;      // 队长就在旁边：队友不抢，留给队长
+      for (const h of S.heroes) { if (!h.alive || (nearLeader && h !== L)) continue; const d = Math.hypot(h.x - b.x, h.d - b.d); if (d < bd) { bd = d; best = h; } }
       if (!best) { keep.push(b); continue; }
       best.bagSoul += b.v;
       S.fx.push({ type: 'gain', hero: best.id, x: best.x, y: 2.3, d: best.d, text: '+' + b.v, color: '#ffd76a', coin: true });      // 飘字：金币图标 + 数值，跟在捡到的人头顶
@@ -1346,7 +1351,7 @@
         e.modT -= dt;
         if (e.modT <= 0 && !S.hazards.length && mods.length) {
           const name = mods[e.modI % mods.length]; e.modI++;
-          e.modT = startBossMod(S, e, T, name) ? (G.BOSS_MODS[name].every || 10) * Math.pow(0.8, e.phase) : 2;
+          e.modT = startBossMod(S, e, T, name) ? (G.BOSS_MODS[name].every || 10) * Math.pow(0.8, e.phase) * CFG.BOSS_MOD_GAP : 2;
         }
       }
     }

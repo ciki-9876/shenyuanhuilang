@@ -74,7 +74,7 @@
   UI.hudInit = function (S, label) {
     const C = CHARS[S.charId];
     const slots = ['lmb', 'rmb', 'q', 'w', 'e', 'r'].map(k => [k, G.keyOf(Meta.save, S.charId, k), G.skillOf(S.charId, k).name]);      // 键位名取该角色当前的键位（默认 Shift / 空格 / F / R，可在角色页改）
-    $('skills').innerHTML = slots.map(([k, key, name]) => `<div class="slot" id="slot-${k}" title="${esc(skillTip(S.charId, k, k === 'r' ? 1 : S.p.skills[k]))}">${G.icon('skill', k, { charId: S.charId })}<b>${key}</b><i class="cd" id="cd-${k}"></i><span class="cdt" id="cdt-${k}"></span><em>${name}</em>${k === 'r' ? '' : `<u id="lv-${k}">Lv.${S.p.skills[k]}</u>`}</div>`).join('');
+    $('skills').innerHTML = slots.map(([k, key, name]) => `<div class="slot" id="slot-${k}" title="${esc(skillTip(S.charId, k, k === 'r' ? 1 : S.p.skills[k]))}">${G.icon('skill', k, { charId: S.charId })}<b>${key}</b><s id="st-${k}"></s><i class="cd" id="cd-${k}"></i><span class="cdt" id="cdt-${k}"></span><em>${name}</em>${k === 'r' ? '' : `<u id="lv-${k}">Lv.${S.p.skills[k]}</u>`}</div>`).join('');
     $('hud-room').textContent = label;
     cache = {};
   };
@@ -97,6 +97,15 @@
     el.style.opacity = '1';
     clearTimeout(frostTimer);
     frostTimer = setTimeout(() => { el.style.opacity = '0'; }, 450);
+  };
+  /** 新手提示条：显示 sec 秒后自动收起；传 null 立刻收起。 */
+  let hintTimer = 0;
+  UI.hint = function (text, sec) {
+    const el = $('hint');
+    clearTimeout(hintTimer);
+    if (!text) { el.className = ''; return; }
+    el.textContent = text; el.className = 'show';
+    hintTimer = setTimeout(() => { el.className = ''; }, (sec || 9) * 1000);
   };
   UI.toast = function (text) {
     const el = $('toast');
@@ -129,6 +138,7 @@
     set('en-text', 'text', Math.floor(p.energy) + ' / ' + st.energyMax);
     set('hud-time', 'text', U.fmtTime(S.t));
     set('hud-kills', 'text', String(S.kills));
+    for (const k of ['lmb', 'rmb', 'q', 'w', 'e', 'r']) set('st-' + k, 'text', p.itemN && p.itemN[k] ? '×' + p.itemN[k] : '');      // 这个技能上投了几件遗物
     set('hud-left', 'text', String(S.enemies.length + S.toSpawn + (S.elitesLeft || 0)));
     const low = Math.max(p.vuln > 0 ? 0.3 : 0, Math.min(1, 1 - p.hp / p.maxHp) * 0.5);      // 残血时边缘常驻淡红
     const flash = Math.max(0, 1 - (performance.now() - hurtAt) / 450);
@@ -209,7 +219,7 @@
   function menu() {
     const s = Meta.save, C = CHARS[s.active], cs = s.chars[s.active];
     return `<section class="screen"><div class="panel wide">
-      <div class="eyebrow">第一人称尸潮 · 肉鸽远征</div>
+      <div class="eyebrow">俯视角尸潮 · 肉鸽远征</div>
       <h1>深渊回廊</h1>
       <p class="lede">带着一名角色走进回廊：每打完一间房，在房间树里挑下一间；一路拿强化，打赢三场首领战。死了也不白死——金币、经验、装备都会带回主菜单。</p>
       <div class="menu-row">
@@ -333,14 +343,14 @@
     }
     const nodes = layers.map(row => row.map(nd => {
       const R = G.ROOM[nd.type], p = pos(nd);
-      const st = nd.id === run.cur ? 'cur' : opts.includes(nd.id) ? 'opt' : path.includes(nd.id) ? 'done' : '';
-      return `<button class="node ${nd.type} ${st}" style="left:${p[0]}%;top:${p[1]}%" data-act="node" data-arg="${nd.id}" title="${R.name}：${R.desc}"><i>${R.icon}</i><span>${R.name}</span></button>`;
+      const st = nd.id === run.cur ? 'cur' : opts.includes(nd.id) ? 'opt' : path.includes(nd.id) ? 'done' : '', enc = opts.includes(nd.id) ? Run.peekSafe(run, nd) : null;
+      return `<button class="node ${nd.type} ${st}" style="left:${p[0]}%;top:${p[1]}%" data-act="node" data-arg="${nd.id}" title="${R.name}：${R.desc}${enc ? '。之后的安全屋里有：' + G.SAFE_NAMES[enc] : ''}"><i>${R.icon}</i><span>${R.name}</span>${enc ? `<em>→${G.SAFE_NAMES[enc]}</em>` : ''}</button>`;
     }).join('')).join('');
     return `<section class="screen"><div class="panel wide">${head(CFG.ACTS[run.act].name, true)}
       <div class="run-bar">${runStatus(run).replace(/^<div class="run-bar">|<\/div>$/g, '')}<span><button class="link" data-act="go" data-arg="boons">已获道具 ${run.relics.length + run.items.length}</button></span><span><button class="link" data-act="abandon">放弃远征</button></span></div>
       <div class="map"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${lines}</svg>${nodes}</div>
       <div class="legend">${Object.keys(G.ROOM).map(k => `<span><i>${G.ROOM[k].icon}</i>${G.ROOM[k].name}</span>`).join('')}</div>
-      <div class="hint">${run.cur ? '点亮的房间是下一步能去的地方。' : '选一间房，开始这一幕。'}</div></div></section>`;
+      <div class="hint">${run.cur ? '点亮的房间是下一步能去的地方。' : '选一间房，开始这一幕。'}节点下方的「→ 黑市」是这间房之后的安全屋里会碰到的奇遇。</div></div></section>`;
   }
   let codexSel = 'skeleton';
   function codex() {
@@ -424,7 +434,7 @@
     const it = o.item, T = G.ITEM_TIERS[o.rar], sl = it.slot, cid = m.charId;
     const own = Run.stacks(m, it.id), tag = (sl ? (sl === 'r' ? `奥义「${G.skillLabel(cid, 'r', Meta.save)}」` : `${G.SLOT_NAME[sl]}「${G.skillLabel(cid, sl, Meta.save)}」${m.skills[sl] ? `Lv.${m.skills[sl]} → ${m.skills[sl] + 1}` : '未解锁 → 解锁'}`) : '通用遗物') + (own ? ` · 已有 ${own} 层，再拿数值叠加` : '');
     const tags = (sl && sl === Run.plan(m)[0] ? '<span class="tag hot">主技能</span>' : '') + (sl && sl !== 'r' && !m.skills[sl] ? '<span class="tag">能解锁</span>' : '');
-    return `<button class="card ${it.mut ? 'mut' : ''}" style="border-color:${it.mut ? '' : T.c}" data-act="${act}" data-arg="${arg}"><div class="card-top"><i class="ico">${G.icon('item', it.id, { rar: o.rar })}</i><div><div class="rar" style="color:${T.c}">${T.n}遗物</div><b>${esc(G.withKeys(cid, it.name, Meta.save))}</b></div></div><p>${esc(G.withKeys(cid, it.desc(o.rar), Meta.save))}</p><div class="build">${tag}</div>${tags ? `<div class="tags">${tags}</div>` : ''}${extra || ''}</button>`;
+    return `<button class="card ${it.mut ? 'mut' : ''}" style="border-color:${it.mut ? '' : T.c}" data-act="${act}" data-arg="${arg}"><div class="card-top"><i class="ico">${G.icon('item', it.id, { rar: o.rar })}</i><div><div class="rar" style="color:${T.c}">${T.n}遗物</div><b>${esc(G.withKeys(cid, it.name, Meta.save))}</b></div></div><p>${esc(G.withKeys(cid, it.desc(o.rar), Meta.save))}</p><div class="build">${tag}</div>${tags ? `<div class="tags">${tags}</div>` : ''}<div class="delta">买了之后：${esc(Run.itemDelta(m, m, it, o.rar))}</div>${extra || ''}</button>`;
   }
   function relicCard(r, m) {
     const sl = r.slot, cid = m.charId;
@@ -458,7 +468,7 @@
     if (sh.type === 'regular') {
       body = `<p class="lede">同一件遗物最多叠 ${CFG.ITEM_STACK_MAX} 层（数值叠加）。越买越贵：每多 1 件道具涨 ${Math.round(CFG.SHOP.perPiece * 100)}%，每深入一幕再涨 ${Math.round((CFG.SHOP.actMul - 1) * 100)}%。连续 ${CFG.PITY_ROOMS} 间房没拿到道具的人，老板会白送一件。</p>
       <div class="cards">${sh.offers.map((o, i) => ({ o, i })).sort((a, b) => Run.itemScore(m, b.o.item, b.o.rar) - Run.itemScore(m, a.o.item, a.o.rar) || a.i - b.i).map(({ o, i }) => itemCard(o, m, 'buy', i, `<div class="price ${m.soul >= o.price ? '' : 'off'}">${o.price} 符石</div>`)).join('') || '<div class="empty">这个货架卖空了。</div>'}</div>
-        <div class="row"><button class="btn ghost ${m.soul >= sh.potion.price ? '' : 'off'}" data-act="buypotion">${nm}回复 35% 生命<kbd>${sh.potion.price} 符石</kbd></button>
+        <div class="row"><button class="btn ghost ${m.soul >= sh.reroll ? '' : 'off'}" data-act="reroll">刷新货架<kbd>${sh.reroll} 符石</kbd></button><button class="btn ghost ${m.soul >= sh.potion.price ? '' : 'off'}" data-act="buypotion">${nm}回复 35% 生命<kbd>${sh.potion.price} 符石</kbd></button>
         </div>`;
     } else if (sh.type === 'black') {
       const rel = sh.relics.map((r, i) => `<button class="card r4 mut" data-act="buyrelic" data-arg="${i}"><div class="card-top"><i class="ico">${G.icon('relic', r.id, { charId: m.charId })}</i><div><div class="rar">异变圣物</div><b>${esc(r.name)}</b></div></div><p>${esc(G.withKeys(m.charId, r.desc, Meta.save))}</p><div class="price ${m.soul >= sh.relicPrices[i] ? '' : 'off'}">${sh.relicPrices[i]} 符石</div></button>`).join('');

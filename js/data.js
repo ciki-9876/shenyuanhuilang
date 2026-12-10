@@ -38,7 +38,7 @@
     ITEM_STACK_MAX: 2,                 // 同一件遗物最多叠几层（数值叠加）
     PITY_ROOMS: 2,                     // 连续几间房没拿到强化道具，下一次进安全屋时商人白送一件
     REST_SOUL: 150,                    // 休整时冥想：每人捡到多少符石（第十一版起冥想不再直接给遗物，道具统一在安全屋买）
-    SHOP: { base: 640, step: 0.3, perPiece: 0.02, actMul: 1.1, potion: 60 },      // 常规商人定价：第 1/2/3 件是 base × (1 + step × 序号)；这个队员每多 1 件道具再涨 perPiece；每深入一幕 ×actMul
+    SHOP: { base: 640, step: 0.3, perPiece: 0.02, actMul: 1.1, potion: 60, reroll: 60 },      // reroll：刷新一次货架的价钱（同一间安全屋里每刷一次涨 50%）      // 常规商人定价：第 1/2/3 件是 base × (1 + step × 序号)；这个队员每多 1 件道具再涨 perPiece；每深入一幕 ×actMul
     TEAM_AI_SKILL: 0.75,            // AI 队友的操作水平（1 = 百发百中，0.5 = 普通玩家）
     TEAM_COUNT: 0.6,                // 队伍每多一个人，普通房间的怪物数量增加多少（按单人数量算）
     TEAM_HP: 0.5,                   // 队伍每多一个人，普通怪的生命增加多少
@@ -94,11 +94,12 @@
     ELITE_BASE_HP: 0.6,             // 石像巨像这类「天生精英」的生命倍率（房间里精英多了，单只不能像以前那么厚）
     WAVES: 5, WAVE_INTERVAL: 0.3, WAVE_MAX_T: 12, WAVE_REMAIN: 0.3,      // 每间房最多几波；波内刷怪间隔；上一波刷完最多等多久；上一波剩多少就刷下一波
     RING_COUNT: 10,                 // 所有波次刷完后的倒计时（秒）
-    RING_TIME: 40, RING_TIME_BOSS: 110, RING_END: 3.5, RING_END_BOSS: 8,     // 缩圈时长 / 最终半径（首领房更慢、收得更小）
+    RING_TIME: 40, RING_TIME_BOSS: 140, RING_END: 3.5, RING_END_BOSS: 8,     // 缩圈时长 / 最终半径（首领房更慢、收得更小）
     RING_DPS: 0.10, RING_TICK: 0.5, // 深渊阴影：每秒掉 10% 生命上限，每 0.5 秒结算一次
-    BOSS_HP: 0.8,                  // 首领生命倍率（第十一版：首领房是限时缩圈的攻防战，首领太厚会让单人玩家在限时内打不完）
+    BOSS_HP: [1.3, 0.8, 0.8],       // 三幕首领的生命倍率（首领房是限时缩圈的攻防战：第一幕太脆、还没缩圈就倒了，所以加厚一点）
+    BOSS_MOD_GAP: 1.25,            // 首领模组的间隔倍率（>1 = 放得慢一点）
     PORTAL_R: 1.6,                  // 逃生门半径：所有存活队员都站进来，这一关就结束
-    BAG: { mob: [1, 2, 3], elite: [8, 12, 20], boss: [60, 100, 160], chance: 0.45, pick: 1.5 },      // 钱袋：三幕里每只怪掉的符石 / 小怪掉落概率 / 拾取半径
+    BAG: { mob: [1, 2, 3], elite: [8, 12, 20], boss: [60, 100, 160], chance: 0.45, pick: 1.5, leaderFirst: 6 },      // 钱袋：三幕里每只怪掉的符石 / 小怪掉落概率 / 拾取半径 / 队长离钱袋这么近时队友不捡（留给队长）
     TEAM_ROOM: 0.2,                // 队伍每多一个人，战斗房的怪物数量增加多少（按单人数量算，最多 100 只）
     ROOM: {
       battle: { base: 20, perLayer: 2.5, perAct: 10, max: 100, maxElites: 10, interval: 0.3, cap: 50 },
@@ -735,6 +736,9 @@
   };
 
   // ---------------------------------------------------------------- 召唤、房间、奖励
+  /** 安全屋奇遇的显示名（地图预告、安全屋标题用）。 */
+  G.SAFE_NAMES = { black: '黑市', fortune: '福星', healer: '医师', smith: '铁匠', lost: '迷途', gamble: '赌局', altar: '祭坛', traveler: '旅人' };
+
   G.GACHA = { cost: 160, legend: 0.025, epic: 0.12, rare: 0.455, pity5: 50, guarantee4: 10 };
 
   G.ROOM = {
