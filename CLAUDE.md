@@ -4,7 +4,7 @@
 
 ## 结构约定
 
-- 纯逻辑文件：`data.js`、`util.js`、`stats.js`、`meta.js`、`run.js`、`logic.js`、`minigame.js`、`bot.js`、`dmgtext.js`。不碰 three.js、不碰 DOM、不用 `Math.random` 和时钟，可以在 Node 里直接跑
+- 纯逻辑文件：`data.js`、`util.js`、`stats.js`、`meta.js`、`run.js`、`logic.js`、`minigame.js`、`ai.js`、`bot.js`、`dmgtext.js`。不碰 three.js、不碰 DOM、不用 `Math.random` 和时钟，可以在 Node 里直接跑
 - 画面层（`view.js`、`numbers.js`、`ui.js`、`icons.js`）只读状态，并消费事件，不参与玩法计算。`icons.js` 只生成 SVG 字符串，不碰 DOM
 - 新增图标改 `icons.js` 的 `GLYPH` 和三张映射表（`SKILL_GLYPH` / `UNI_GLYPH` / `ARCH_GLYPH` / `EQUIP_GLYPH`）；装备部位键是 `head / hands / body / feet / sphere / rope`，和字形名不一样，靠 `EQUIP_GLYPH` 对应
 - 战斗逻辑通过 `S.fx`（事件队列）告诉画面发生了什么，画面层每帧消费后清空
@@ -40,12 +40,13 @@
 
 ## 战斗房（第十一版）
 
-- 波次导演在 `logic.js` 的 `director`：用 `S.wave`（第几波、这一波还剩多少小怪 / 精英），总数按 `spec.count` / `spec.elites`。最后一波要拿余数，否则会多刷。不要再用 `toSpawn` 判胜负
+- 波次导演在 `logic.js` 的 `director`：用 `S.wave`（第几波、这一波还剩多少小怪 / 精英），总数按 `spec.count` / `spec.elites`。开场最后一波要拿余数，否则会多刷。阴影出现后进入循环（`looping`）：场上没满 100 只就继续刷下一波，刷到一半满了，这一波剩下的作废。不要再用 `toSpawn` 判胜负
 - 缩圈状态在 `S.ring`：`countdown`（倒计时）→ `shrink`（缩圈）→ `open`（收到最小）。阴影伤害和开门判定在 `ringStep`；战斗房的胜负只由逃生门决定（自定义波次仍然清场即胜）
-- 钱袋在 `S.bags`：击杀时掉落（爆炸连带死的不掉），拾取记到 `h.bagSoul`，战斗结束时由 `main.js` / `tools/sim.js` 写回成员的符石
+- 钱袋在 `S.bags`：击杀时掉落（爆炸连带死的不掉），拾取记到 `h.bagSoul`，战斗结束时由 `main.js` / `tools/sim.js` 写回成员的符石。拾取时发 `gain` 事件（带 `hero` 和 `coin`），`numbers.js` 的 `drawGains` 画金币图标 + 数值
 - 进了逃生门的人 `h.escaped`：怪不再以他为目标、不再挤他、伤害对他无效、人站定不动。改 `nearestHero` / `collide` / `hurt` / `hurtPct` 时别漏了这个判断
 - 精英：`spawn(S, type, { elite: true })` 把头领级变体当精英（更壮、更痛、更大），池子在 `elitePool`；石像巨像这类天生精英用 `CFG.ELITE_BASE_HP`
-- 机器人：`bot.js` 的 `tail()`（捡钱袋 + 缩圈逃生）放在最后，没有目标提前返回时也要走它
+- 机器人：`bot.js` 的 `tail()`（捡钱袋 + 缩圈逃生）放在最后，没有目标提前返回时也要走它。贪还是走不再写死在 `tail()` 里，改由 `ai.js` 的决策层给意图（`h.intent.mode`：fight / loot / escape / follow），`tail()` 只负责把意图变成移动方向
+- 决策层：`ai.js` 用 Yuka 的 goal 模块（`js/vendor/yuka-goal.js`，MIT，别改 vendor 里的代码）做打分仲裁，四个候选的分数在 `scores()`，阈值在 `CFG.AI`。`G.AI.intent(S, h)` 每帧调用、每 0.5 秒重新仲裁；全 0 分时退回打架。浏览器里用 `G.debug.ai()` 看当前意图和分数
 - 画面：`view.js` 的 `syncRing`（阴影环、逃生门、钱袋），`numbers.js` 的 `drawRing`（顶部状态和逃生门标签）。`drawRing` 里别用 `W` 做局部变量名——那是画布宽度
 - 数值在 `data.js` 的 `CFG.MOB_HP` / `ELITE_*` / `WAVES` / `WAVE_*` / `RING_*` / `PORTAL_R` / `BAG` / `TEAM_ROOM` / `ROOM`；改完跑 `node tools/battletest.js`
 
@@ -86,7 +87,7 @@
 ## 改完怎么验
 
 1. `node --check js/*.js` 语法检查
-2. `node tools/sim.js 6 17` 无头跑 6 局（`TEAM=1 node tools/sim.js 6 17 0.5` 是四人队），确认没有异常、通关率在预期范围；`node tools/roomtest.js` 跑房间玩法自测
+2. `node tools/sim.js 6 17` 无头跑 6 局（`TEAM=1 node tools/sim.js 6 17 0.5` 是四人队），确认没有异常、通关率在预期范围；`node tools/roomtest.js` 跑房间玩法自测，`node tools/battletest.js` 跑战斗房与决策层自测
 3. 浏览器里用 `tools/ab.sh`：`source tools/ab.sh && reload`，再用 `G.debug.act('start')`、`G.debug.node(id)`、`G.debug.ff(秒)` 快进、`G.debug.freeze(true)` 定格、`$AB screenshot screenshots/x.png`
    - 开局进第一间后先看 `G.debug.S.spec`：深度应为 0、等级 12、只刷骷髅兵。不是的话就是流程出了问题（无头模拟发现不了 `main.js` 的流程 bug）
    - 测按住预览：先用 `G.debug.spawn(类型, x, 距离)` 摆好怪物，再派发 `keydown`（或右键 `mousedown`），等几百毫秒后 `G.debug.freeze(true)` 再截图——不定格的话截图前后画面会变

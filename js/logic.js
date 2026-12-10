@@ -49,6 +49,7 @@
       mobHp: spec.mobHp || 1, hpScale: spec.hpScale || 1, hpScaleN: spec.hpScaleN || 1, atkScale: spec.atkScale || 1,      // 队伍越大，怪越硬、越痛（一个人时都是 1）
     };
     S.p = S.heroes[0];
+    if (G.AI && G.AI.reset) for (const h of S.heroes) G.AI.reset(h);      // 决策层：每场战斗重新仲裁
     // AI 队友：每人一个机器人
     for (let i = 1; i < S.heroes.length; i++) S.heroes[i].ai = G.makeBot ? G.makeBot(CFG.TEAM_AI_SKILL, seed0 + i * 101) : null;
     if (spec.type === 'boss') { S.bossId = spawn(S, spec.boss, { x: 0, d: AR.D - 4 }).id; S.addsT = spec.addsEvery; S.fx.push({ type: 'boss', id: S.bossId }); }
@@ -251,7 +252,7 @@
     const T = TYPES[e.type];
     if (!fromExplosion) {
       if (T.boom) { S.zones.push({ t: S.t + CFG.BOOM_FUSE, x: e.x, d: e.d, r: T.boom.r, e, T, mult: T.boom.dmg }); S.fx.push({ type: 'zone', x: e.x, d: e.d, r: T.boom.r, delay: CFG.BOOM_FUSE, el: T.el }); }
-      if (T.split) for (let i = 0; i < T.split.n; i++) spawn(S, T.split.type, { x: clampX(e.x + (i % 2 ? 0.9 : -0.9)), d: clampD(e.d + (i < 2 ? 0 : 0.9)) }).owner = e.id;
+      if (T.split && !roomFull(S, T.split.n)) for (let i = 0; i < T.split.n; i++) spawn(S, T.split.type, { x: clampX(e.x + (i % 2 ? 0.9 : -0.9)), d: clampD(e.d + (i < 2 ? 0 : 0.9)) }).owner = e.id;
     }
   }
   function explode(S, h, x, d, mult, el) {
@@ -867,6 +868,8 @@
     return out;
   }
   function spawnElite(S) { return spawn(S, S.rnd.weighted(elitePool(S)), { elite: true, d: AR.D - 3 }); }
+  /** 战斗房里再放 n 只怪会不会超过 100 只（召唤、分裂也受这个上限约束）。 */
+  function roomFull(S, n) { return !!S.spec.waves && S.enemies.length + n > CFG.ROOM.battle.max; }
   function director(S, dt) {
     const sp = S.spec, W = S.wave;
     if (sp.type === 'boss') {
@@ -895,21 +898,26 @@
       if (--it[1] <= 0) S.listI++;
       return;
     }
-    // 第十一版：逐波刷。每波的小怪 / 精英只数按总数均分；上一波剩得不多（或等太久）就刷下一波；全部刷完进入倒计时
+    // 第十一版：逐波刷。开场 sp.waves 波：每波的小怪 / 精英只数按总数均分，上一波剩得不多（或等太久）就刷下一波；开场波刷完进入倒计时。
+    // 阴影出现后进入循环：只要场上没满 100 只，就一波接一波地刷下去（不再有「最后一波」）。
+    const looping = !!S.ring && S.ring.phase !== 'countdown', MAX = CFG.ROOM.battle.max;
     if (W.left <= 0 && W.elites <= 0) {
-      if (W.i >= sp.waves) { if (!S.ring) startCountdown(S); return; }
+      if (!looping && W.i >= sp.waves) { if (!S.ring) startCountdown(S); return; }
       if (W.i > 0) { W.wait -= dt; if (S.enemies.length > W.need && W.wait > 0) return; }
-      W.i++;
-      W.left = W.i < sp.waves ? Math.ceil(sp.count / sp.waves) : sp.count - Math.ceil(sp.count / sp.waves) * (sp.waves - 1);      // 最后一波拿剩下的，总数不会多刷
-      W.elites = Math.floor(sp.elites * W.i / sp.waves) - Math.floor(sp.elites * (W.i - 1) / sp.waves);
+      const size = Math.ceil(sp.count / sp.waves), k = looping ? (W.i % sp.waves) + 1 : W.i + 1;      // 循环波按开场的节奏轮转
+      const left = looping || W.i + 1 < sp.waves ? size : sp.count - size * (sp.waves - 1);             // 开场最后一波拿剩下的，总数不会多刷
+      const elites = Math.floor(sp.elites * k / sp.waves) - Math.floor(sp.elites * (k - 1) / sp.waves);
+      if (looping && S.enemies.length >= MAX) return;                                                // 场上满了 100 只：等杀出位置再刷下一波
+      W.i++; W.left = left; W.elites = elites;
       W.need = Math.max(2, Math.round((W.left + W.elites) * CFG.WAVE_REMAIN)); W.wait = CFG.WAVE_MAX_T;
-      S.fx.push({ type: 'wave', i: W.i, n: sp.waves });
+      S.fx.push({ type: 'wave', i: W.i, n: looping ? 0 : sp.waves });
     }
     S.spawnT -= dt;
-    if (S.spawnT > 0 || S.enemies.length >= sp.cap) return;
+    if (S.spawnT > 0) return;
+    if (S.enemies.length >= (looping ? MAX : sp.cap)) { if (looping) { W.left = 0; W.elites = 0; } return; }      // 循环波刷到一半场上满了：这一波剩下的作废，等下一波
     S.spawnT += sp.interval;
-    if (W.elites > 0 && (W.left % 3 === 0 || W.left <= 1)) { spawnElite(S); W.elites--; S.elitesLeft--; }
-    else if (W.left > 0) { spawn(S, S.rnd.weighted(mixFor(S))); W.left--; S.toSpawn--; }      // 成群出现的怪也只算一只：同房间最多 100 只
+    if (W.elites > 0 && (W.left % 3 === 0 || W.left <= 1)) { spawnElite(S); W.elites--; if (S.elitesLeft > 0) S.elitesLeft--; }
+    else if (W.left > 0) { spawn(S, S.rnd.weighted(mixFor(S))); W.left--; if (S.toSpawn > 0) S.toSpawn--; }      // 成群出现的怪也只算一只：同房间最多 100 只
   }
 
   // ---------------------------------------------------------------- 钱袋、倒计时、缩圈、逃生门
@@ -928,7 +936,7 @@
       for (const h of S.heroes) { if (!h.alive) continue; const d = Math.hypot(h.x - b.x, h.d - b.d); if (d < bd) { bd = d; best = h; } }
       if (!best) { keep.push(b); continue; }
       best.bagSoul += b.v;
-      S.fx.push({ type: 'gain', x: b.x, y: 1, d: b.d, text: '+' + b.v + ' 符石', color: '#ffd76a' });
+      S.fx.push({ type: 'gain', hero: best.id, x: best.x, y: 2.3, d: best.d, text: '+' + b.v, color: '#ffd76a', coin: true });      // 飘字：金币图标 + 数值，跟在捡到的人头顶
     }
     S.bags = keep;
   }
@@ -1257,7 +1265,7 @@
         if (e.broodT <= 0) {
           e.broodT = T.spawn.every;
           let mine = 0; for (const o of S.enemies) if (!o.dead && o.type === T.spawn.type && o.owner === e.id) mine++;
-          for (let i = 0; i < T.spawn.n && mine + i < T.spawn.max; i++) spawn(S, T.spawn.type, { x: clampX(e.x + (i % 2 ? 1.3 : -1.3)), d: clampD(e.d + 0.9) }).owner = e.id;
+          if (!roomFull(S, T.spawn.n)) for (let i = 0; i < T.spawn.n && mine + i < T.spawn.max; i++) spawn(S, T.spawn.type, { x: clampX(e.x + (i % 2 ? 1.3 : -1.3)), d: clampD(e.d + 0.9) }).owner = e.id;
         }
       }
       // 眩晕 / 冻结：不走不动不打；眩晕结束且处于破韧状态时韧性回满

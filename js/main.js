@@ -328,7 +328,7 @@
         case 'debuff': if (!f.hero) UI.banner(f.name + '：' + f.desc, 'boss'); break;
         case 'revive': UI.banner('不屈：免死一次', 'heal'); break;
         case 'clear': A.play('heal'); UI.banner('房间清空', 'wave'); break;
-        case 'wave': UI.banner('第 ' + f.i + ' / ' + f.n + ' 波', 'wave'); break;
+        case 'wave': UI.banner(f.n ? '第 ' + f.i + ' / ' + f.n + ' 波' : '第 ' + f.i + ' 波', 'wave'); break;
         case 'countdown': A.play('boss'); UI.banner('深渊阴影 ' + f.sec + ' 秒后降临', 'boss'); break;
         case 'ring': A.play('boss'); UI.banner(f.boss ? '阴影收紧 · 击杀首领，逃生门才会开启' : '逃生门已开启 · 所有存活队员进门', f.boss ? 'boss' : 'heal'); break;
         case 'inportal': if (f.hero === 0) UI.banner('已进门 · 等队友进来', 'wave'); break;
@@ -354,6 +354,7 @@
       inp.aim = aimOverride || V.ground(aim.nx, aim.ny);
       inp.aimId = aimOverride ? 0 : V.pickAt(aim.x, aim.y, S);          // 鼠标指在哪只怪的模型范围内（脚、身体、头都算）
       if (S.room) { const q = G.roomPick(S, inp.aim); if (q) inp.aim = { x: q.x, d: q.d }; }      // 房间里：准星落在木桩 / 小可爱身上就对准它
+      if (!inp.move) inp.move = { x: 0, d: 0 };      // 机器人代打时会把 inp.move 置空，交回玩家时要补回来
       inp.move.x = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);      // D 往右
       inp.move.d = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);      // W 往屏幕上方（远处）
     }
@@ -484,6 +485,8 @@
       if (S.over) endT = 1.0;
     },
     spawn(type, x, d) { return S ? G.spawn(S, type, { x, d }) : null; },
+    /** 决策层：每个队员当前想干什么、四个候选各多少分。 */
+    ai() { return S ? S.heroes.map(h => ({ char: h.charId, mode: (h.intent || {}).mode, scores: G.AI.scores(S, h) })) : null; },
     /** 直接开一个房间（测试用）：'dummy' 木桩试炼 | 'npc' 奇遇 | 'shop' 商店。 */
     room(kind, opt) {
       if (!run) return 'no run';

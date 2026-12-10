@@ -303,7 +303,35 @@
 
   /** 事件房 / 商店房：标题、倒计时、每个人头顶的成绩、互动提示，以及飘起来的收益。 */
   const gains = [];
-  N.gain = function (f) { gains.push({ x: f.x, y: f.y, d: f.d, text: f.text, color: f.color, t: performance.now() / 1000 }); };
+  N.gain = function (f) { gains.push({ x: f.x, y: f.y, d: f.d, text: f.text, color: f.color, hero: f.hero, coin: !!f.coin, off: (gains.length % 3 - 1) * 16, t: performance.now() / 1000 }); };
+  /** 一枚金币：金色圆片 + 深色边 + 内圈高光。 */
+  function drawCoin(x, y, r) {
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fillStyle = '#f2b632'; ctx.fill();
+    ctx.lineWidth = Math.max(1, r * 0.24); ctx.strokeStyle = '#8a5a10'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, r * 0.52, 0, 6.283); ctx.lineWidth = Math.max(1, r * 0.18); ctx.strokeStyle = '#ffe9a8'; ctx.stroke();
+  }
+  /** 拾取飘字：从捡到的人头顶往上飘，先弹一下再淡出。带 coin 的是「金币图标 + 数值」（钱袋），其余只有文字。 */
+  function drawGains(S) {
+    const now = performance.now() / 1000;
+    ctx.textBaseline = 'middle';
+    for (let i = gains.length - 1; i >= 0; i--) {
+      const g = gains[i], age = now - g.t;
+      if (age > 1.1) { gains.splice(i, 1); continue; }
+      const h = g.hero != null && S && S.heroes ? S.heroes[g.hero] : null;
+      const q = V.project(h ? h.x : g.x, (h ? h.y + 2.3 : g.y) + age * 1.4, h ? h.d : g.d);
+      if (!q.ok) continue;
+      const pop = age < 0.1 ? 0.6 + age / 0.1 * 0.55 : age < 0.25 ? 1.15 - (age - 0.1) / 0.15 * 0.15 : 1;      // 弹出来再回落
+      ctx.globalAlpha = Math.min(1, (1.1 - age) * 2);
+      ctx.font = `900 ${(15 * px * pop).toFixed(1)}px ${FONT}`;
+      const x = q.x + g.off;
+      if (g.coin) {
+        const tw = ctx.measureText(g.text).width, r = 7.5 * px * pop, left = x - (tw + r * 2 + 5) / 2;
+        drawCoin(left + r, q.y, r);
+        ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillText(g.text, left + r * 2 + 5 + 1, q.y + 1); ctx.fillStyle = g.color; ctx.fillText(g.text, left + r * 2 + 5, q.y);
+      } else { ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillText(g.text, x + 1, q.y + 1); ctx.fillStyle = g.color; ctx.fillText(g.text, x, q.y); }
+    }
+    ctx.globalAlpha = 1;
+  }
   /** 战斗房顶部的状态：第几波 / 倒计时 / 缩圈与逃生门，以及逃生门头顶的标签。 */
   function drawRing(S) {
     const R = S.ring, sp = S.spec, wv = S.wave;      // 注意：W 是画布宽度，别被局部变量盖掉
@@ -313,8 +341,8 @@
       if (sp.type === 'boss') { title = '首领战'; sub = '援军 ' + wv.i + ' / ' + (sp.addWaves || 3) + ' 波 · 击杀掉钱袋'; }
       else { title = '第 ' + Math.max(1, wv.i) + ' / ' + sp.waves + ' 波'; sub = '击杀掉钱袋 · 全部刷完后逃生门开启'; }
     } else if (R.phase === 'countdown') { title = '深渊阴影 ' + Math.ceil(R.t) + ' 秒后降临'; sub = '抓紧捡钱袋'; col = '#ff6b7c'; }
-    else if (!R.portal) { title = '阴影正在收紧'; sub = '击杀首领，逃生门才会开启 · 圈外每秒掉 10% 生命'; col = '#ff6b7c'; }
-    else { title = '逃生门已开启'; sub = '所有存活队员进门，这一关就结束 · 圈外每秒掉 10% 生命'; col = '#8feaff'; }
+    else if (!R.portal) { title = '阴影正在收紧 · 第 ' + wv.i + ' 波'; sub = '击杀首领，逃生门才会开启 · 圈外每秒掉 10% 生命'; col = '#ff6b7c'; }
+    else { title = '逃生门已开启 · 第 ' + wv.i + ' 波'; sub = '所有存活队员进门，这一关就结束 · 圈外每秒掉 10% 生命'; col = '#8feaff'; }
     ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.font = `900 ${(20 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(title, W / 2 + 1, 111);
     ctx.fillStyle = col; ctx.fillText(title, W / 2, 110);
@@ -360,15 +388,7 @@
       const q = V.project(it.x, it.h + 0.7, it.d);
       if (q.ok) { ctx.font = `900 ${(15 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillText('空格  ' + (it.type === 'npc' ? '交谈' : '交易'), q.x + 1, q.y + 1); ctx.fillStyle = '#8feaff'; ctx.fillText('空格  ' + (it.type === 'npc' ? '交谈' : '交易'), q.x, q.y); }
     }
-    for (let i = gains.length - 1; i >= 0; i--) {
-      const g = gains[i], age = now - g.t;
-      if (age > 1.1) { gains.splice(i, 1); continue; }
-      const q = V.project(g.x, g.y + age * 1.4, g.d);
-      if (!q.ok) continue;
-      ctx.globalAlpha = Math.min(1, (1.1 - age) * 2); ctx.font = `900 ${(14 * px).toFixed(1)}px ${FONT}`;
-      ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillText(g.text, q.x + 1, q.y + 1); ctx.fillStyle = g.color; ctx.fillText(g.text, q.x, q.y);
-      ctx.globalAlpha = 1;
-    }
+    drawGains(S);
     ctx.restore();
   }
 
@@ -427,7 +447,7 @@
     if (o.S) drawEshots(o.S);
     if (o.S) { drawHeroes(o.S); drawPshots(o.S); }
     if (o.S && o.S.room) drawRoom(o.S);
-    if (o.S && !o.S.room) drawRing(o.S);
+    if (o.S && !o.S.room) { drawRing(o.S); drawGains(o.S); }
     if (lay.flash > 0.01) { ctx.fillStyle = `rgba(255,255,255,${(lay.flash * 0.13).toFixed(3)})`; ctx.fillRect(0, 0, W, H); }
     for (const s of lay.stars) drawStar(s);
     for (const s of lay.sparks) drawSpark(s);

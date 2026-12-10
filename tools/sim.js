@@ -6,7 +6,8 @@
 'use strict';
 const path = require('path');
 globalThis.window = globalThis;
-for (const f of ['data', 'util', 'stats', 'meta', 'run', 'logic', 'bot', 'minigame']) require(path.join(__dirname, '..', 'js', f + '.js'));
+require(path.join(__dirname, '..', 'js', 'vendor', 'yuka-goal.js'));
+for (const f of ['data', 'util', 'stats', 'meta', 'run', 'logic', 'ai', 'bot', 'minigame']) require(path.join(__dirname, '..', 'js', f + '.js'));
 const G = globalThis.G, DT = 1 / 60;
 
 function memStore() { const m = {}; return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); } }; }

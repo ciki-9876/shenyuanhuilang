@@ -4,7 +4,8 @@
 const path = require('path');
 globalThis.window = globalThis;
 const root = process.argv[2] || path.join(__dirname, '..');
-for (const f of ['data', 'util', 'stats', 'meta', 'run', 'logic', 'bot', 'minigame']) require(path.join(root, 'js', f + '.js'));
+require(path.join(__dirname, '..', 'js', 'vendor', 'yuka-goal.js'));
+for (const f of ['data', 'util', 'stats', 'meta', 'run', 'logic', 'ai', 'bot', 'minigame']) require(path.join(root, 'js', f + '.js'));
 const G = globalThis.G;
 const mem = () => { const m = {}; return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); } }; };
 function fresh(team) {

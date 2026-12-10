@@ -53,26 +53,34 @@
   /** 造一个机器人。skill: 1 = 百发百中；0.5 = 普通玩家（会打偏）；0.2 = 新手。 */
   G.makeBot = function (skill, seed) {
     const rnd = G.U.rng(seed || 99);
-    let hold = 0, holdTarget = null, wasDanger = false, react = 0, stillT = 0, moveT = 1;
+    let hold = 0, holdTarget = null, wasDanger = false, react = 0, stillT = 0, moveT = 1, flee = 0;      // flee：门出来之后的决定，0 = 再贪一会儿，1 = 直接逃生
     return function (S, o, h) {
       o.fire = false; o.alt = false; o.ult = false; o.skills.length = 0; o.aim = null; o.move = null;
       if (S.over) return o;
       const tail = () => {
-      // 收尾：捡钱袋、缩圈逃生（优先级最高）
-      // 钱袋：队长去捡（队友不抢）；场上没怪时跑远一点去捡
-      const idle = S.enemies.length === 0;
-      if (p.isLeader && !p.escaped && S.bags && S.bags.length) { let bb = null, bd = idle ? 60 : 5; for (const b of S.bags) { const d = Math.hypot(b.x - p.x, b.d - p.d); if (d < bd) { bd = d; bb = b; } } if (bb && bd > 0.5) o.move = { x: (bb.x - p.x) / bd, d: (bb.d - p.d) / bd }; }
-      // 缩圈逃生（优先级最高）：圈外或贴边就往圈心走；该走了就进门
-      const ring = S.ring;
-      if (ring && ring.phase !== 'countdown') {
-        const pd = Math.hypot(ring.cx - p.x, ring.cd - p.d) || 0.001, L = S.p;
-        const leadIn = L.alive && Math.hypot(ring.cx - L.x, ring.cd - L.d) <= CFG.PORTAL_R;
-        // 队长（模拟里的机器人）：场上没怪了、缩圈过半、或残血就走；队友：等队长进门再跟进去
-        const wantOut = p.isLeader ? ((idle && (!S.bags.length || S.t - ring.t0 > 8)) || ring.t / ring.dur > 0.35 || p.hp < p.maxHp * 0.5) : leadIn;
-        if (p.escaped) o.move = null;
-        else if (pd > ring.r - (wantOut ? 1 : 3)) o.move = { x: (ring.cx - p.x) / pd, d: (ring.cd - p.d) / pd };
-        else if (ring.portal && wantOut) o.move = pd > 0.5 ? { x: (ring.cx - p.x) / pd, d: (ring.cd - p.d) / pd } : null;
-      }
+        const ring = S.ring, it = G.AI ? G.AI.intent(S, p) : null;      // 决策层（js/ai.js）说现在该干什么：escape / loot / fight / follow
+        if (p.escaped) { o.move = null; return o; }
+        if (it && it.mode === 'escape' && ring && ring.phase !== 'countdown') {
+          const pd = Math.hypot(ring.cx - p.x, ring.cd - p.d) || 0.001;
+          if (ring.portal) { if (pd > 0.5) o.move = { x: (ring.cx - p.x) / pd, d: (ring.cd - p.d) / pd }; }      // 门开了：直接进门
+          else if (ring.r - pd < 2.5) o.move = { x: (ring.cx - p.x) / pd, d: (ring.cd - p.d) / pd };            // 门还没开：至少别站在阴影里
+          return o;
+        }
+        if (it && it.mode === 'loot' && it.bag) {                                                                 // 队长去捡最近的那个
+          const d = Math.hypot(it.bag.x - p.x, it.bag.d - p.d) || 0.001;
+          if (d > 0.5) o.move = { x: (it.bag.x - p.x) / d, d: (it.bag.d - p.d) / d };
+          return o;
+        }
+        const L = S.p, lx = L.x - p.x, ld = L.d - p.d, ll = Math.hypot(lx, ld) || 0.001;
+        if (it && it.mode === 'follow' && !p.isLeader && ll > CFG.AI.FOLLOW_D) {                                  // 队友：离队长太远就靠过去
+          o.move = { x: lx / ll, d: ld / ll };
+          return o;
+        }
+        if (ring && ring.phase !== 'countdown') {                                                                  // 打架的时候也别被阴影碰到
+          const pd = Math.hypot(ring.cx - p.x, ring.cd - p.d) || 0.001;
+          if (ring.r - pd < 2.5) o.move = { x: (ring.cx - p.x) / pd, d: (ring.cd - p.d) / pd };
+        }
+        return o;
       };
       const p = h || S.p, dist = e => Math.hypot(e.x - p.x, e.d - p.d);          // h：操控哪一名队员（省略时是队长）
       const B = G.CHARS[p.charId].basic;
