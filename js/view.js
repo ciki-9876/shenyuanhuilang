@@ -245,6 +245,60 @@
   }
   function hideRoom() { for (const [, v] of roomViews) scene.remove(v); roomViews.clear(); roomOf = null; }
 
+  // ---------------------------------------------------------------- 缩圈、逃生门、钱袋（第十一版战斗房）
+  const rv = { ring: null, edge: null, portal: null, disc: null, column: null, halo: null, bags: new Map(), r: -1, on: false };
+  let bagMat = null;
+  function buildRing() {
+    rv.ring = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x16041f, transparent: true, opacity: 0.68, depthWrite: false }));
+    rv.edge = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0xc58bff, transparent: true, opacity: 0.95, depthWrite: false }));
+    rv.ring.rotation.x = rv.edge.rotation.x = -Math.PI / 2;
+    rv.portal = new THREE.Group();
+    rv.disc = new THREE.Mesh(new THREE.CircleGeometry(CFG.PORTAL_R, 40), new THREE.MeshBasicMaterial({ color: 0x8feaff, transparent: true, opacity: 0.5, depthWrite: false }));
+    rv.disc.rotation.x = -Math.PI / 2; rv.disc.position.y = 0.09;
+    rv.column = new THREE.Mesh(new THREE.CylinderGeometry(CFG.PORTAL_R * 0.92, CFG.PORTAL_R * 0.92, 9, 28, 1, true), new THREE.MeshBasicMaterial({ color: 0x8feaff, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+    rv.column.position.y = 4.5;
+    rv.halo = new THREE.Mesh(new THREE.RingGeometry(CFG.PORTAL_R * 0.9, CFG.PORTAL_R * 1.06, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false }));
+    rv.halo.rotation.x = -Math.PI / 2; rv.halo.position.y = 0.1;
+    rv.portal.add(rv.disc, rv.column, rv.halo);
+    rv.ring.renderOrder = 2; rv.edge.renderOrder = 3; rv.disc.renderOrder = 4; rv.halo.renderOrder = 5;
+    scene.add(rv.ring, rv.edge, rv.portal);
+    bagMat = new THREE.MeshLambertMaterial({ color: 0xe8b84a, emissive: 0x4a3208, flatShading: true });
+    rv.on = true;
+  }
+  function syncRing(S, time) {
+    const R = S.ring, bags = S.bags || [];
+    if (!rv.on) { if (!R && !bags.length) return; buildRing(); }
+    const on = !!R && R.phase !== 'countdown';
+    rv.ring.visible = rv.edge.visible = rv.portal.visible = on;
+    if (on) {
+      if (Math.abs(R.r - rv.r) > 0.05) {                 // 圈每帧都在缩：半径变了就重建一次环（72 段，开销很小）
+        rv.r = R.r;
+        rv.ring.geometry.dispose(); rv.ring.geometry = new THREE.RingGeometry(R.r, 90, 72);
+        rv.edge.geometry.dispose(); rv.edge.geometry = new THREE.RingGeometry(Math.max(0.05, R.r - 0.16), R.r, 72);
+      }
+      rv.ring.position.set(R.cx, 0.05, -R.cd); rv.edge.position.set(R.cx, 0.07, -R.cd); rv.portal.position.set(R.cx, 0, -R.cd);
+      const open = R.portal, col = open ? 0x8feaff : 0x8a8a9a;      // 首领房：首领没死之前门是灰的
+      rv.disc.material.color.setHex(col); rv.column.material.color.setHex(col); rv.halo.material.color.setHex(open ? 0xffffff : 0x8a8a9a);
+      rv.column.material.opacity = open ? 0.16 + 0.05 * Math.sin(time * 4) : 0.06;
+      rv.halo.scale.setScalar(1 + 0.06 * Math.sin(time * 5)); rv.halo.rotation.z = time * 0.8;
+    }
+    const seen = new Set();
+    for (const b of bags) {
+      seen.add(b.id);
+      let v = rv.bags.get(b.id);
+      if (!v) {
+        v = new THREE.Group();
+        const k = b.big ? 1.7 : 1;                       // 精英 / 首领掉的钱袋大一圈
+        v.add(M(geo.sphere, bagMat, 0, 0.2 * k, 0, 0.26 * k, 0.22 * k, 0.26 * k), M(geo.cone, bagMat, 0, 0.44 * k, 0, 0.09 * k, 0.16 * k, 0.09 * k));
+        v.userData.ph = b.id * 1.7;
+        scene.add(v); rv.bags.set(b.id, v);
+      }
+      v.position.set(b.x, Math.abs(Math.sin(time * 3 + v.userData.ph)) * 0.12, -b.d); v.rotation.y = time * 2 + v.userData.ph;
+    }
+    for (const [id, v] of rv.bags) if (!seen.has(id)) { scene.remove(v); rv.bags.delete(id); }
+  }
+  function hideRing() { if (!rv.on) return; rv.ring.visible = rv.edge.visible = rv.portal.visible = false; for (const [, v] of rv.bags) scene.remove(v); rv.bags.clear(); }
+
   // ---------------------------------------------------------------- 技能范围指示器（MOBA 式：画在地面上的圆、扇形、直线）
   function buildIndicators() {
     const flat = (g, opacity) => {
@@ -499,8 +553,8 @@
         v.rotation.y = Math.atan2(tx - e.x, -(td - e.d));
       }
       ud.body.position.set(0, e.y, e.wind > 0 ? -0.22 : 0);
-      ud.body.scale.setScalar(ud.bs * U.smooth(e.age / 0.4));
-      ud.shadow.scale.setScalar(TYPES[e.type].r * 1.6 * (1 - Math.min(0.6, e.y / 6)));
+      ud.body.scale.setScalar(ud.bs * (e.scMul || 1) * U.smooth(e.age / 0.4));
+      ud.shadow.scale.setScalar((e.r || TYPES[e.type].r) * 1.6 * (1 - Math.min(0.6, e.y / 6)));
       // 受击闪白；冻结偏冰蓝，眩晕偏暗黄
       const f = e.flash * 0.85, fz = e.frozen, st = e.stun > 0;
       const r = f + (st && !fz ? 0.28 : 0), g = f + (fz ? 0.12 : st ? 0.22 : 0), b = f + (fz ? 0.45 : 0);
@@ -524,7 +578,7 @@
         ud.mtag.position.y = e.y + e.h + 0.45;
         ud.mtag.rotation.y = time * 2.4; ud.mtag.rotation.x = 0.4;
       }
-      ud.body.scale.setScalar(ud.bs * U.smooth(e.age / 0.4) * (hl ? 1.07 : 1));
+      ud.body.scale.setScalar(ud.bs * (e.scMul || 1) * U.smooth(e.age / 0.4) * (hl ? 1.07 : 1));
       (ANIM[e.type === 'golem' ? 'brute' : (TYPES[e.type].race || e.type)] || ANIM.boss)(ud.parts, e, time);
     }
     for (const [id, v] of views) {
@@ -1112,8 +1166,8 @@
   V.render = function (S, dt, time, charge) {
     if (S) {
       if (S.room) { if (roomOf !== S) { hideRoom(); roomOf = S; } syncRoom(S, time); } else hideRoom();
-      syncEnemies(S, time, dt); syncHeroes(S, time, dt); syncAim(S, time); syncHazards(S, time);
-    } else { hideAim(); hideHeroes(); hideRoom(); syncHazards(null, time); }
+      syncEnemies(S, time, dt); syncHeroes(S, time, dt); syncAim(S, time); syncHazards(S, time); syncRing(S, time);
+    } else { hideAim(); hideHeroes(); hideRoom(); syncHazards(null, time); hideRing(); }
     renderer.render(scene, camera);
   };
 

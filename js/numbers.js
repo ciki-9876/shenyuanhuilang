@@ -304,6 +304,28 @@
   /** 事件房 / 商店房：标题、倒计时、每个人头顶的成绩、互动提示，以及飘起来的收益。 */
   const gains = [];
   N.gain = function (f) { gains.push({ x: f.x, y: f.y, d: f.d, text: f.text, color: f.color, t: performance.now() / 1000 }); };
+  /** 战斗房顶部的状态：第几波 / 倒计时 / 缩圈与逃生门，以及逃生门头顶的标签。 */
+  function drawRing(S) {
+    const R = S.ring, sp = S.spec, wv = S.wave;      // 注意：W 是画布宽度，别被局部变量盖掉
+    if (sp.list) return;
+    let title = '', sub = '', col = '#ffcf73';
+    if (!R) {
+      if (sp.type === 'boss') { title = '首领战'; sub = '援军 ' + wv.i + ' / ' + (sp.addWaves || 3) + ' 波 · 击杀掉钱袋'; }
+      else { title = '第 ' + Math.max(1, wv.i) + ' / ' + sp.waves + ' 波'; sub = '击杀掉钱袋 · 全部刷完后逃生门开启'; }
+    } else if (R.phase === 'countdown') { title = '深渊阴影 ' + Math.ceil(R.t) + ' 秒后降临'; sub = '抓紧捡钱袋'; col = '#ff6b7c'; }
+    else if (!R.portal) { title = '阴影正在收紧'; sub = '击杀首领，逃生门才会开启 · 圈外每秒掉 10% 生命'; col = '#ff6b7c'; }
+    else { title = '逃生门已开启'; sub = '所有存活队员进门，这一关就结束 · 圈外每秒掉 10% 生命'; col = '#8feaff'; }
+    ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.font = `900 ${(20 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(title, W / 2 + 1, 111);
+    ctx.fillStyle = col; ctx.fillText(title, W / 2, 110);
+    ctx.font = `700 ${(12 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(sub, W / 2 + 1, 139);
+    ctx.fillStyle = '#efe9dc'; ctx.fillText(sub, W / 2, 138);
+    if (R && R.phase !== 'countdown') {
+      const q = V.project(R.cx, 2.6, R.cd);
+      if (q.ok) { ctx.textBaseline = 'bottom'; ctx.font = `900 ${(14 * px).toFixed(1)}px ${FONT}`; const t = R.portal ? '逃生门' : '封印中'; ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillText(t, q.x + 1, q.y + 1); ctx.fillStyle = R.portal ? '#8feaff' : '#b0b0c0'; ctx.fillText(t, q.x, q.y); }
+    }
+    ctx.restore();
+  }
   function drawRoom(S) {
     const R = S.room, now = performance.now() / 1000;
     let title = '', sub = '';
@@ -405,6 +427,7 @@
     if (o.S) drawEshots(o.S);
     if (o.S) { drawHeroes(o.S); drawPshots(o.S); }
     if (o.S && o.S.room) drawRoom(o.S);
+    if (o.S && !o.S.room) drawRing(o.S);
     if (lay.flash > 0.01) { ctx.fillStyle = `rgba(255,255,255,${(lay.flash * 0.13).toFixed(3)})`; ctx.fillRect(0, 0, W, H); }
     for (const s of lay.stars) drawStar(s);
     for (const s of lay.sparks) drawSpark(s);

@@ -21,7 +21,7 @@
       energy: 0, sp: CFG.SP_MAX, spT: 0, charge: 0, charging: false, denied: false, fireT: 0, shotN: 0, twinLock: false, reviveUsed: false, shield: 0, cdHasteT: 0, hasteT: 0, rmbBuffT: 0,
       atkBuff: 0, atkBuffT: 0, critBuff: 0, critBuffT: 0, elBuff: 0, elBuffT: 0, afterUlt: 0, afterUltT: 0, vuln: 0, vulnT: 0, slow: 0, slowT: 0, guard: 0, guardT: 0,
       cd: { q: 0, w: 0, e: 0 }, cdMax: { q: 1, w: 1, e: 1 }, skills: Object.assign({ lmb: 1, rmb: 1, q: 0, w: 0, e: 0 }, mem.skills),
-      lmbHits: 0, queue: [], fields: [], castK: null, pdots: [],
+      lmbHits: 0, queue: [], fields: [], castK: null, pdots: [], bagSoul: 0, escaped: false,
       qT: 0, qHealOnHit: 0, qDot: 0, spinT: 0, spinTick: 0, spinK: null, dashT: 0, dashHaste: 0, blinkCritT: 0, wardT: 0, wardDmg: 0, flurry: null, dsN: 0, shieldSrc: null, mvx: 0, mvd: 0,
       inp: { aim: null, move: { x: 0, d: 0 }, fire: false, alt: false, skills: [], ult: false, hold: {}, release: [] },
       ai: null,
@@ -42,18 +42,17 @@
       heroes: mems.map((m, i) => makeHero(m, i, mems.length)), p: null,
       aimId: 0, aimPt: null, aimShape: null, preview: null, aimKey: null,
       enemies: [], nextId: 1, pending: [], spawnT: 0.5, toSpawn: 0, elitesLeft: 0, addsT: 0, bossId: 0, listI: 0,
+      wave: { i: 0, left: 0, elites: 0, need: 0, wait: 0 },          // 第十一版：刷到第几波、这一波还剩多少小怪 / 精英
       kills: 0, dealt: 0, taken: 0, shots: 0, fx: [],
       eshots: [], zones: [], pshots: [], swings: [], hazards: [],          // 敌人的弹道、延迟落点、角色的子弹、这一帧的近战挥击、首领模组的预警
-      hpScale: spec.hpScale || 1, hpScaleN: spec.hpScaleN || 1, atkScale: spec.atkScale || 1,      // 队伍越大，怪越硬、越痛（一个人时都是 1）
+      bags: [], bagId: 1, ring: null,                       // 掉在地上的钱袋；缩圈（countdown 倒计时 → shrink 缩圈 → open 收到最小）
+      mobHp: spec.mobHp || 1, hpScale: spec.hpScale || 1, hpScaleN: spec.hpScaleN || 1, atkScale: spec.atkScale || 1,      // 队伍越大，怪越硬、越痛（一个人时都是 1）
     };
     S.p = S.heroes[0];
     // AI 队友：每人一个机器人
     for (let i = 1; i < S.heroes.length; i++) S.heroes[i].ai = G.makeBot ? G.makeBot(CFG.TEAM_AI_SKILL, seed0 + i * 101) : null;
     if (spec.type === 'boss') { S.bossId = spawn(S, spec.boss, { x: 0, d: AR.D - 4 }).id; S.addsT = spec.addsEvery; S.fx.push({ type: 'boss', id: S.bossId }); }
-    else {
-      S.toSpawn = spec.count; S.elitesLeft = spec.elites || 0;
-      if (S.elitesLeft) { spawn(S, 'brute', { d: AR.D - 3 }); S.elitesLeft--; }
-    }
+    else { S.toSpawn = spec.count || 0; S.elitesLeft = spec.elites || 0; }      // 第十一版：第一只怪由波次导演刷
     return S;
   };
 
@@ -126,18 +125,20 @@
   function spawn(S, type, opt) {
     opt = opt || {};
     const T = TYPES[type], L = S.spec.level;
-    const hp = Math.round(CFG.HP1 * T.hp * ST.curve(CFG.CURVE_HP, L) * (T.tier === 'normal' ? S.hpScaleN : S.hpScale)), atk = CFG.ATK1 * T.atk * ST.curve(CFG.CURVE_ATK, L) * S.atkScale;
+    const elite = !!opt.elite && T.tier === 'normal';                 // 高强度变体被当成精英：更壮、更痛、更大
+    const tier = elite ? 'elite' : T.tier, hpMul = elite ? CFG.ELITE_HP : (T.tier === 'normal' ? S.mobHp : (T.tier === 'elite' ? CFG.ELITE_BASE_HP : 1)), sc = elite ? CFG.ELITE_SC : 1;
+    const hp = Math.round(CFG.HP1 * T.hp * ST.curve(CFG.CURVE_HP, L) * hpMul * (T.tier === 'normal' ? (elite ? S.hpScale : S.hpScaleN) : S.hpScale)), atk = CFG.ATK1 * T.atk * ST.curve(CFG.CURVE_ATK, L) * S.atkScale * (elite ? CFG.ELITE_ATK : 1);
     // 弱点：从可操控角色使用的四个元素里抽 2 个（精英 / 首领 3 个）。弱点属性抗性 0%，其余 20%。
     const pool = G.PLAY_EL.slice(), weak = [];
-    for (let i = 0; i < (T.tier === 'normal' ? 2 : 3); i++) weak.push(pool.splice(Math.floor(S.rnd() * pool.length), 1)[0]);
+    for (let i = 0; i < (tier === 'normal' ? 2 : 3); i++) weak.push(pool.splice(Math.floor(S.rnd() * pool.length), 1)[0]);
     const res = {};
     for (const e of G.EL_KEYS) res[e] = weak.includes(e) ? 0 : 0.2;
     const x0 = opt.x != null ? opt.x : S.rnd.range(-HW + 1.5, HW - 1.5);
     const e = {
-      id: S.nextId++, type, tier: T.tier, name: T.name, level: L, x: x0, y: T.y, d: opt.d != null ? opt.d : S.rnd.range(AR.D - 5, AR.D - 1),
-      hp, maxHp: hp, atk, def: Math.round((200 + 10 * L) * (T.defMul || 1)), spd: T.spd * (1 + 0.002 * S.depth), r: T.r, h: T.h, ph: S.rnd.range(0, 6.28), age: 0,
+      id: S.nextId++, type, tier, name: elite ? '精英·' + T.name : T.name, level: L, x: x0, y: T.y, d: opt.d != null ? opt.d : S.rnd.range(AR.D - 5, AR.D - 1),
+      hp, maxHp: hp, atk, def: Math.round((200 + 10 * L) * (T.defMul || 1)), spd: T.spd * (1 + 0.002 * S.depth), r: T.r * sc, h: T.h * sc, scMul: sc, ph: S.rnd.range(0, 6.28), age: 0,
       tough: T.tough, tmax: T.tough, broken: false, stun: 0, stunMax: 0, frozen: false, slowT: 0, slow: 0, dots: [], vuln: 0, defShred: 0, defShredT: 0,
-      weak, res, eres: T.tier === 'normal' ? 0 : T.tier === 'elite' ? 0.2 : 0.4, ehr: 0, critRate: 0, critDmg: 0, dmgRed: 0,
+      weak, res, eres: tier === 'normal' ? 0 : tier === 'elite' ? 0.2 : 0.4, ehr: 0, critRate: 0, critDmg: 0, dmgRed: 0,
       flash: 0, wind: 0, atkT: T.atkEvery * 0.8, dead: false, walking: true, engaged: false, enraged: false,
       phase: 0, modT: 5 + S.rnd() * 2, modI: 0,          // 首领：已转了几个阶段、下一个模组什么时候放、轮到第几个模组
       fx: 0, fd: -1, markT: 0, markVuln: 0,          // 朝向（指向它现在的目标，背击判定用）、风痕标记
@@ -233,7 +234,9 @@
     if (e.dead) return;
     e.dead = true; S.kills++;
     S.fx.push({ type: 'kill', id: e.id, etype: e.type, x: e.x, y: e.y + e.h * 0.5, d: e.d, r: e.r, h: e.h });
-    if (e.id === S.bossId) S.bossId = 0;
+    if (e.id === S.bossId) { S.bossId = 0; if (!S.ring) { startCountdown(S); S.ring.t = 0; } S.ring.portal = true; }      // 首领倒下：逃生门打开
+    // 钱袋：击杀掉落（精英 / 首领给得多，小怪按概率），捡到的人拿钱
+    if (!S.room && !fromExplosion && S.bags) { const v = bagValue(S, e); if (v > 0) S.bags.push({ id: S.bagId++, x: e.x, d: e.d, v, big: e.tier !== 'normal' }); }
     if (h) {
       gainEnergy(h, CFG.ENERGY.kill);
       const m = h.st.m;
@@ -844,30 +847,41 @@
     }
     return m;
   }
-  /** 这一波会刷出哪些怪、按什么顺序（波次模拟用）。和真实刷怪走同一段 director 逻辑，所以预览和实际一致。 */
+  /** 这一波会刷出哪些怪、按什么顺序（波次模拟用）。和真实刷怪走同一段 director 逻辑，所以预览和实际一致。返回 [{ type, elite }]。 */
   G.planWave = function (spec, seed) {
     const out = [];
-    if (spec.list) { for (const [type, n] of spec.list) for (let i = 0; i < n; i++) out.push(TYPES[type].pack ? TYPES[type].pack[0] : type); return out; }      // 自定义波次
-    const S = { spec, depth: spec.depth || 0, rnd: U.rng(seed == null ? 1 : seed), enemies: [], nextId: 1, toSpawn: 0, elitesLeft: 0, spawnT: 0.5, addsT: 0, bossId: 0, fx: [], hpScale: 1, hpScaleN: 1, atkScale: 1 };
-    if (spec.type === 'boss') { out.push(spec.boss); const add = TYPES[spec.boss].add || 'bt_baby'; out.push(add, add); return out; }
-    S.toSpawn = spec.count; S.elitesLeft = spec.elites || 0;
-    for (let guard = 0; S.toSpawn > 0 && guard < 400; guard++) {
+    if (spec.list) { for (const [type, n] of spec.list) for (let i = 0; i < n; i++) out.push({ type: TYPES[type].pack ? TYPES[type].pack[0] : type, elite: false }); return out; }      // 自定义波次
+    if (spec.type === 'boss') { out.push({ type: spec.boss, elite: false }); for (let w = 0; w < (spec.addWaves || 3); w++) for (let i = 0; i < (spec.adds || 2); i++) out.push({ type: TYPES[spec.boss].add || 'bt_baby', elite: false }); return out; }
+    const S = { spec, depth: spec.depth || 0, rnd: U.rng(seed == null ? 1 : seed), enemies: [], nextId: 1, toSpawn: spec.count || 0, elitesLeft: spec.elites || 0, spawnT: 0, addsT: 0, bossId: 0, listI: 0, fx: [], hpScale: 1, hpScaleN: 1, atkScale: 1, mobHp: spec.mobHp || 1, bags: [], bagId: 1, ring: null, wave: { i: 0, left: 0, elites: 0, need: 0, wait: 0 }, heroes: [] };
+    for (let guard = 0; guard < 4000 && S.wave.i < (spec.waves || 1); guard++) {
       director(S, 0.5);
-      for (const e of S.enemies) out.push(e.type);
-      S.enemies.length = 0; S.fx.length = 0;
+      for (const e of S.enemies) out.push({ type: e.type, elite: e.tier === 'elite' });
+      S.enemies.length = 0; S.fx.length = 0; S.spawnT = 0;
     }
     return out;
   };
+  /** 精英从哪些怪里抽：已经投放出来的头领级变体（强度 7–8）加石像巨像；越靠后种类越多。 */
+  function elitePool(S) {
+    const out = [['brute', 1]];
+    for (const id of Object.keys(TYPES)) { const T = TYPES[id]; if (T.tier === 'normal' && T.rank >= 7 && T.rank <= 8 && S.depth >= (G.MONSTER_FROM[id] || 0)) out.push([id, 3]); }
+    return out;
+  }
+  function spawnElite(S) { return spawn(S, S.rnd.weighted(elitePool(S)), { elite: true, d: AR.D - 3 }); }
   function director(S, dt) {
-    const sp = S.spec;
+    const sp = S.spec, W = S.wave;
     if (sp.type === 'boss') {
       const boss = S.enemies.find(e => e.id === S.bossId);
       if (!boss) { for (const e of S.enemies) kill(S, null, e, 'phys', true); return; }   // 首领倒下，残余敌人一起消散
-      S.addsT -= dt;
-      if (S.addsT <= 0 && S.enemies.length < 10 + 2 * (S.heroes.length - 1)) {
-        S.addsT = sp.addsEvery;
-        for (let i = 0; i < sp.adds; i++) spawn(S, TYPES[boss.type].add || 'bat', { x: U.clamp(boss.x + (i ? 2.6 : -2.6), -HW + 1, HW - 1), d: Math.min(AR.D - 1, boss.d + 2 + i) });
-      }
+      // 援军分几波来：上一波剩得不多或等够久就来下一波；全部来完之后进入倒计时
+      const waves = sp.addWaves || 3;
+      if (W.i < waves) {
+        W.wait -= dt;
+        if (W.i === 0 || S.enemies.length <= 3 || W.wait <= 0) {
+          W.i++; W.wait = sp.addsEvery;
+          for (let i = 0; i < sp.adds; i++) spawn(S, TYPES[boss.type].add || 'bt_baby', { x: U.clamp(boss.x + (i ? 2.6 : -2.6), -HW + 1, HW - 1), d: Math.min(AR.D - 1, boss.d + 2 + i) });
+          S.fx.push({ type: 'wave', i: W.i, n: waves });
+        }
+      } else if (!S.ring) startCountdown(S);
       return;
     }
     if (sp.list) {                                       // 自定义波次（波次模拟）：按清单顺序刷
@@ -881,25 +895,101 @@
       if (--it[1] <= 0) S.listI++;
       return;
     }
+    // 第十一版：逐波刷。每波的小怪 / 精英只数按总数均分；上一波剩得不多（或等太久）就刷下一波；全部刷完进入倒计时
+    if (W.left <= 0 && W.elites <= 0) {
+      if (W.i >= sp.waves) { if (!S.ring) startCountdown(S); return; }
+      if (W.i > 0) { W.wait -= dt; if (S.enemies.length > W.need && W.wait > 0) return; }
+      W.i++;
+      W.left = W.i < sp.waves ? Math.ceil(sp.count / sp.waves) : sp.count - Math.ceil(sp.count / sp.waves) * (sp.waves - 1);      // 最后一波拿剩下的，总数不会多刷
+      W.elites = Math.floor(sp.elites * W.i / sp.waves) - Math.floor(sp.elites * (W.i - 1) / sp.waves);
+      W.need = Math.max(2, Math.round((W.left + W.elites) * CFG.WAVE_REMAIN)); W.wait = CFG.WAVE_MAX_T;
+      S.fx.push({ type: 'wave', i: W.i, n: sp.waves });
+    }
     S.spawnT -= dt;
-    if (S.spawnT > 0 || S.toSpawn <= 0) return;
-    S.spawnT += sp.interval * (S.depth < 15 ? 1.25 : 1);      // 第一幕刷得慢一点
-    if (S.enemies.length >= sp.cap) return;
-    if (S.elitesLeft > 0 && (S.toSpawn % 4 === 3 || S.toSpawn === 1)) { spawn(S, 'brute', { d: AR.D - 3 }); S.elitesLeft--; }
-    else { const type = S.rnd.weighted(mixFor(S)), pack = TYPES[type].pack; if (pack) for (let i = 0; i < pack[1]; i++) spawn(S, pack[0]); else spawn(S, type); }      // 蝙蝠群：一次刷 5 只幼崽
-    S.toSpawn--;
+    if (S.spawnT > 0 || S.enemies.length >= sp.cap) return;
+    S.spawnT += sp.interval;
+    if (W.elites > 0 && (W.left % 3 === 0 || W.left <= 1)) { spawnElite(S); W.elites--; S.elitesLeft--; }
+    else if (W.left > 0) { spawn(S, S.rnd.weighted(mixFor(S))); W.left--; S.toSpawn--; }      // 成群出现的怪也只算一只：同房间最多 100 只
+  }
+
+  // ---------------------------------------------------------------- 钱袋、倒计时、缩圈、逃生门
+  function bagValue(S, e) {
+    const act = Math.min(2, Math.floor(S.depth / 15)), B = CFG.BAG;
+    if (e.tier === 'boss') return B.boss[act];
+    if (e.tier === 'elite') return B.elite[act];
+    return S.rnd() < B.chance ? B.mob[act] : 0;
+  }
+  /** 钱袋：谁离得近谁捡，捡到的人自己拿钱（战斗结束时写回这一局）。 */
+  function pickup(S) {
+    if (!S.bags.length) return;
+    const keep = [];
+    for (const b of S.bags) {
+      let best = null, bd = CFG.BAG.pick;
+      for (const h of S.heroes) { if (!h.alive) continue; const d = Math.hypot(h.x - b.x, h.d - b.d); if (d < bd) { bd = d; best = h; } }
+      if (!best) { keep.push(b); continue; }
+      best.bagSoul += b.v;
+      S.fx.push({ type: 'gain', x: b.x, y: 1, d: b.d, text: '+' + b.v + ' 符石', color: '#ffd76a' });
+    }
+    S.bags = keep;
+  }
+  /** 所有波次刷完：倒计时。 */
+  function startCountdown(S) { S.ring = { phase: 'countdown', t: CFG.RING_COUNT, tick: 0, portal: false, cx: 0, cd: 0, r: 0, r0: 0, r1: 0, dur: 0 }; S.fx.push({ type: 'countdown', sec: CFG.RING_COUNT }); }
+  /** 倒计时结束：逃生门出现在随机位置（也是圆心），阴影开始往回收。 */
+  function openRing(S) {
+    const R = S.ring, boss = S.spec.type === 'boss';
+    let cx = 0, cd = AR.D / 2, best = -1;
+    for (let i = 0; i < 24; i++) {                         // 离每个队员尽量远一点，别直接刷在脸上
+      const x = S.rnd.range(-HW + 5, HW - 5), d = S.rnd.range(5, AR.D - 5);
+      let near = 1e9; for (const h of S.heroes) if (h.alive) near = Math.min(near, Math.hypot(h.x - x, h.d - d));
+      if (near > best) { best = near; cx = x; cd = d; }
+      if (near >= 6) break;
+    }
+    R.cx = cx; R.cd = cd; R.phase = 'shrink'; R.t = 0; R.t0 = S.t; R.tick = CFG.RING_TICK;
+    R.r0 = Math.max(Math.hypot(cx + HW, cd), Math.hypot(cx - HW, cd), Math.hypot(cx, cd), Math.hypot(cx, cd - AR.D)) + 0.5;      // 一开始把整块战场都罩住
+    R.r1 = boss ? CFG.RING_END_BOSS : CFG.RING_END; R.dur = boss ? CFG.RING_TIME_BOSS : CFG.RING_TIME; R.r = R.r0;
+    R.portal = !boss || S.bossId === 0;                    // 首领房：首领倒下才开门
+    S.fx.push({ type: 'ring', boss: !R.portal });
+  }
+  function ringStep(S, dt) {
+    const R = S.ring;
+    if (!R) return;
+    if (R.phase === 'countdown') { R.t -= dt; if (R.t <= 0) openRing(S); return; }
+    if (R.phase === 'shrink') { R.t += dt; R.r = Math.max(R.r1, R.r0 - (R.r0 - R.r1) * R.t / R.dur); if (R.r <= R.r1) R.phase = 'open'; }
+    // 深渊阴影：圈外的人按生命上限的百分比掉血，能掉死；怪物不受影响
+    R.tick -= dt;
+    if (R.tick <= 0) {
+      R.tick += CFG.RING_TICK;
+      for (const h of S.heroes) {
+        if (!h.alive || Math.hypot(h.x - R.cx, h.d - R.cd) <= R.r) continue;
+        const amt = h.maxHp * CFG.RING_DPS * CFG.RING_TICK;
+        h.hp -= amt; S.taken += amt;
+        S.fx.push({ type: 'hurt', amount: amt, hero: h.id, shadow: true });
+        down(S, h);
+        if (S.over) return;
+      }
+    }
+    // 逃生门：所有还活着的人都在门里，这一关就结束
+    if (R.portal) {
+      let all = true;
+      for (const h of S.heroes) {
+        if (!h.alive) continue;
+        if (!h.escaped && Math.hypot(h.x - R.cx, h.d - R.cd) <= CFG.PORTAL_R) { h.escaped = true; S.fx.push({ type: 'inportal', hero: h.id }); }      // 进门即安全：怪不再找他、不再挤他
+        if (!h.escaped) all = false;
+      }
+      if (all) { S.won = true; S.over = true; S.fx.push({ type: 'escape' }); }
+    }
   }
 
   // ---------------------------------------------------------------- 敌人行动（打离它最近的人）
   /** 离 (x, d) 最近的还站着的队员；都倒下了就返回队长（战斗此时已经结束）。 */
   function nearestHero(S, x, d) {
     let best = null, bd = 1e9;
-    for (const h of S.heroes) { if (!h.alive) continue; const dd = (h.x - x) ** 2 + (h.d - d) ** 2; if (dd < bd) { bd = dd; best = h; } }
+    for (const h of S.heroes) { if (!h.alive || h.escaped) continue; const dd = (h.x - x) ** 2 + (h.d - d) ** 2; if (dd < bd) { bd = dd; best = h; } }
     return best || S.p;
   }
   /** 敌人打到某个人身上。k 是这一下的倍率；不传就用怪物自身的 atk（落点和爆炸传的是等级基础攻击的倍率）。 */
   function hurt(S, h, e, T, k) {
-    if (S.over || !h.alive) return;
+    if (S.over || !h.alive || h.escaped) return;
     const st = h.st;
     // 敌人打玩家：同样走防御倍率、易伤、伤害减免
     // 落点 / 爆炸（传了 k）：等级基础攻击 × k；普通出手（没传 k）：怪物自身的攻击 × atk 倍率
@@ -910,7 +1000,7 @@
   }
   /** 首领模组的伤害：按受击者生命上限的百分比结算，不吃防御（首领等级远高于角色，按攻击力算会一击必杀）。易伤、减伤、护盾照常生效。 */
   function hurtPct(S, h, e, T, pct) {
-    if (S.over || !h.alive) return;
+    if (S.over || !h.alive || h.escaped) return;
     const st = h.st;
     const amt = h.maxHp * pct * (1 + h.vuln + (st.m.dmgTaken || 0)) * Math.max(0, 1 - st.dmgRed - h.guard);
     hurtApply(S, h, e, T, Math.max(1, Math.round(amt)), null, pct);
@@ -1279,7 +1369,7 @@
     const H = S.heroes, A = S.enemies;
     for (let i = 0; i < H.length; i++) {
       const h = H[i];
-      if (!h.alive) continue;
+      if (!h.alive || h.escaped) continue;
       for (let j = 0; j < A.length; j++) {
         const e = A[j];
         if (e.dead) continue;
@@ -1296,7 +1386,7 @@
     // 队友之间也不互相穿过。队长不让位（队友绕着玩家走），否则 AI 队友会把玩家挤离原来的位置。
     for (let i = 0; i < H.length; i++) {
       const a = H[i];
-      if (!a.alive) continue;
+      if (!a.alive || a.escaped) continue;
       for (let j = i + 1; j < H.length; j++) {
         const b = H[j];
         if (!b.alive) continue;
@@ -1379,7 +1469,7 @@
       if (d.t <= 0) p.pdots.splice(i, 1);
     }
     // 移动（WASD）：在战场范围内自由走
-    const mv = inp.move;
+    const mv = p.escaped ? null : inp.move;                     // 已经进了逃生门：站定不动
     if (mv && (mv.x || mv.d)) {
       const L = Math.hypot(mv.x, mv.d) || 1, v = CFG.PLAYER_MV * dt * (1 - Math.min(0.6, p.slow));      // 被缚灵缠住会走得更慢
       p.x = U.clamp(p.x + mv.x / L * v, -HW + p.r, HW - p.r);
@@ -1508,9 +1598,10 @@
     if (!S.room) director(S, dt);                                 // 事件房 / 商店房没有敌人
     enemies(S, dt);
     collide(S);                                                   // 角色和怪物互相挡路（放在最后：这一帧两边都走完了再解重叠）
-    if (S.room && S.room.tick) S.room.tick(S, dt);          // 事件房 / 商店房的机关（木桩、陷阱等）
-    // 清场判定：最后一只怪倒下后，要等它的延迟爆炸（爆骨者等）结算完才算赢
-    if (!S.room && !S.over && S.enemies.length === 0 && S.toSpawn <= 0 && !S.zones.length && !S.hazards.length && (S.spec.type !== 'boss' || S.bossId === 0)) { S.won = true; S.over = true; S.fx.push({ type: 'clear' }); }
+    if (S.room) { if (S.room.tick) S.room.tick(S, dt); }      // 事件房 / 商店房的机关（木桩、陷阱等）
+    else { pickup(S); ringStep(S, dt); }                     // 战斗房：捡钱袋、倒计时 / 缩圈 / 逃生门
+    // 胜负：第十一版的战斗房靠逃生门结束（见 ringStep）；自定义波次（波次模拟）仍然清场即胜
+    if (!S.room && !S.over && S.spec.list && S.enemies.length === 0 && S.listI >= S.spec.list.length && !S.zones.length) { S.won = true; S.over = true; S.fx.push({ type: 'clear' }); }
   };
 
   /** 调试 / 测试用：当前局面的摘要。 */
@@ -1520,7 +1611,8 @@
     for (const e of S.enemies) { by[e.type] = (by[e.type] || 0) + 1; if (e.broken) broken++; if (e.stun > 0) stunned++; }
     const boss = S.bossId ? S.enemies.find(e => e.id === S.bossId) : null, p = S.p;
     return {
-      t: +S.t.toFixed(2), over: S.over, won: S.won, hp: p.hp, maxHp: p.maxHp, energy: Math.round(p.energy), sp: p.sp,
+      t: +S.t.toFixed(2), over: S.over, won: S.won, hp: p.hp, maxHp: p.maxHp,
+      wave: S.wave.i, bags: S.bags.length, ring: S.ring ? { phase: S.ring.phase, r: +S.ring.r.toFixed(1), portal: S.ring.portal, cx: +S.ring.cx.toFixed(1), cd: +S.ring.cd.toFixed(1) } : null, energy: Math.round(p.energy), sp: p.sp,
       team: S.heroes.map(h => ({ charId: h.charId, hp: Math.round(h.hp), maxHp: h.maxHp, alive: h.alive, x: +h.x.toFixed(1), d: +h.d.toFixed(1) })),
       alive: S.enemies.length, by, nearest: S.enemies.length ? +Math.min(...S.enemies.map(e => Math.hypot(e.x - p.x, e.d - p.d))).toFixed(1) : null, broken, stunned,
       kills: S.kills, dealt: Math.round(S.dealt), taken: Math.round(S.taken), pshots: S.pshots.length,

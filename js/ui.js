@@ -129,7 +129,7 @@
     set('en-text', 'text', Math.floor(p.energy) + ' / ' + st.energyMax);
     set('hud-time', 'text', U.fmtTime(S.t));
     set('hud-kills', 'text', String(S.kills));
-    set('hud-left', 'text', String(S.enemies.length + S.toSpawn));
+    set('hud-left', 'text', String(S.enemies.length + S.toSpawn + (S.elitesLeft || 0)));
     const low = Math.max(p.vuln > 0 ? 0.3 : 0, Math.min(1, 1 - p.hp / p.maxHp) * 0.5);      // 残血时边缘常驻淡红
     const flash = Math.max(0, 1 - (performance.now() - hurtAt) / 450);
     set('vignette', 'style', `opacity:${Math.max(low, flash).toFixed(2)}`);
@@ -372,8 +372,8 @@
   }
   UI.waveSpec = waveSpec;
   function wavesim() {
-    const w = wave, A = CFG.ACTS[w.act], charId = w.charId || Meta.save.active, spec = waveSpec(), list = G.planWave(spec, w.seed), cnt = {};
-    for (const t of list) cnt[t] = (cnt[t] || 0) + 1;
+    const w = wave, A = CFG.ACTS[w.act], charId = w.charId || Meta.save.active, spec = waveSpec(), list = G.planWave(spec, w.seed), cnt = {}, ecnt = {};
+    for (const x of list) { cnt[x.type] = (cnt[x.type] || 0) + 1; if (x.elite) ecnt[x.type] = (ecnt[x.type] || 0) + 1; }
     const btn = (act, arg, label, cur) => `<button class="btn small ghost ${cur ? 'off' : ''}" data-act="${act}" data-arg="${arg}">${label}</button>`;
     const types = Object.keys(G.TYPES);
     const custom = `<h3>怪物数量</h3><div class="wave-custom">${types.map(t => { const T = G.TYPES[t], n = w.custom[t] || 0; return `<div class="wave-chip ${n ? 'on' : ''}"><button data-act="wavec" data-arg="${t}:-1">−</button><span><i style="background:${EL[T.el].color}"></i>${T.name}<em>${T.role} ${T.rank}</em></span><b>${n}</b><button data-act="wavec" data-arg="${t}:1">+</button></div>`; }).join('')}</div><div class="row">${btn('wavec', 'clear', '清空')}</div>`;
@@ -382,9 +382,9 @@
       <h3>房间类型</h3><div class="row">${[['battle', '战斗'], ['elite', '精英'], ['boss', '首领']].map(([k, n]) => btn('wave', 'type:' + k, n, k === w.type)).join('')}</div>
       <h3>随机种子</h3><div class="row">${btn('wave', 'seed:1', '换一个')}<b class="wave-num">${w.seed}</b></div>`;
     const order = Object.keys(cnt).sort((a, b) => types.indexOf(a) - types.indexOf(b));
-    const rows = order.map(t => { const m = G.monsterInfo(t); return `<div class="wave-row"><i style="background:${EL[m.el].color}"></i><b>${m.name}</b><span>${m.race} · ${m.role} · 强度 ${m.rank}</span><em>× ${cnt[t]}</em></div>`; }).join('') || '<div class="empty">这一波没有怪物。点左边的加号添加。</div>';
+    const rows = order.map(t => { const m = G.monsterInfo(t); return `<div class="wave-row"><i style="background:${EL[m.el].color}"></i><b>${m.name}</b><span>${m.race} · ${m.role} · 强度 ${m.rank}</span><em>× ${cnt[t]}${ecnt[t] ? `（其中精英 ${ecnt[t]}）` : ''}</em></div>`; }).join('') || '<div class="empty">这一波没有怪物。点左边的加号添加。</div>';
     const title = w.tab === 'room' ? `${A.name} · 第 ${w.layer + 1} 层 · ${G.ROOM[w.type].name}` : '自定义波次';
-    const note = w.tab === 'room' ? `敌人等级 ${spec.level}。按正式刷怪逻辑预览，换种子会换一批怪。` + (w.type === 'boss' ? '首领战里援军每 12 秒来 2 只。' : '') : `敌人等级 ${spec.level}。按清单顺序每 0.6 秒刷一只。`;
+    const note = w.tab === 'room' ? `敌人等级 ${spec.level}。按正式刷怪逻辑预览，换种子会换一批怪。` + (w.type === 'boss' ? `首领加 ${spec.addWaves} 波援军（每波 ${spec.adds} 只），全部刷完后倒计时、缩圈，击杀首领才开逃生门。` : `小怪 ${spec.count} 只加精英 ${spec.elites} 只，分 ${spec.waves} 波刷；全部刷完后倒计时 10 秒、缩圈、出现逃生门。`) : `敌人等级 ${spec.level}。按清单顺序每 0.6 秒刷一只，清场即胜（不缩圈）。`;
     return `<section class="screen"><div class="panel wide">${head('波次模拟')}<p class="lede">调试用：选一波怪，看会刷出什么、各多少只，可以直接开打。打这一波用的是角色在所选等级下的基础面板（不带装备和魂印），不影响存档。</p>
       <div class="cols wave-cols"><div class="col wave-ctrl">
         <div class="row">${btn('wave', 'tab:room', '按房间', w.tab === 'room')}${btn('wave', 'tab:custom', '自定义', w.tab === 'custom')}</div>

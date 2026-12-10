@@ -179,11 +179,15 @@
   Run.spec = function (run, node) {
     const A = CFG.ACTS[run.act], R = CFG.ROOM, depth = run.act * MAP_H + node.layer;
     const level = node.type === 'boss' ? A.bossLv : A.lv[0] + Math.round((A.lv[1] - A.lv[0]) * node.layer / (MAP_H - 1));
-    // 队伍越大怪越多、越硬：普通房间按人数加量加血，精英 / 首领加得更多，攻击也略涨（一个人时和以前完全一样）
-    const n = 1 + (run.mates ? run.mates.length : 0), cs = 1 + CFG.TEAM_COUNT * (n - 1), hs = 1 + CFG.TEAM_BOSS * (n - 1), hn = 1 + CFG.TEAM_HP * (n - 1), as = 1 + CFG.TEAM_ATK * (n - 1);
-    if (node.type === 'boss') return { type: 'boss', level, depth, boss: A.boss, adds: R.boss.adds * n, addsEvery: R.boss.addsEvery, hpScale: hs, hpScaleN: hn, atkScale: as };
-    if (node.type === 'elite') return { type: 'elite', level, depth, count: Math.round((R.elite.count + R.elite.perLayer * node.layer) * cs), elites: (run.act >= 1 ? 2 : 1) * n, interval: R.elite.interval, cap: Math.round(R.elite.cap * cs), hpScale: hs, hpScaleN: hn, atkScale: as };
-    return { type: 'battle', level, depth, count: Math.round((R.battle.count + R.battle.perLayer * node.layer + R.battle.perAct * run.act) * cs), interval: R.battle.interval, cap: Math.round(R.battle.cap * cs), hpScaleN: hn, atkScale: as };
+    // 队伍越大怪越多、越硬：普通房间按人数加量加血，精英 / 首领加得更多，攻击也略涨（一个人时都是 1）
+    const n = 1 + (run.mates ? run.mates.length : 0), cs = 1 + CFG.TEAM_ROOM * (n - 1), hs = 1 + CFG.TEAM_BOSS * (n - 1), hn = 1 + CFG.TEAM_HP * (n - 1), as = 1 + CFG.TEAM_ATK * (n - 1);
+    if (node.type === 'boss') return { type: 'boss', level, depth, boss: A.boss, adds: R.boss.adds * n, addsEvery: R.boss.addsEvery, addWaves: R.boss.waves, hpScale: hs, hpScaleN: hn, atkScale: as };
+    // 小怪 + 精英 10:1：小怪随进度涨到 100 只封顶，精英 1–10 只；精英房一半小怪、精英更多
+    let mobs = Math.min(R.battle.max, Math.round((R.battle.base + R.battle.perLayer * node.layer + R.battle.perAct * run.act) * cs));
+    let elites = U.clamp(Math.round(mobs / 10), 1, R.battle.maxElites);
+    if (node.type === 'elite') { elites = Math.min(R.battle.maxElites, Math.round(mobs * R.elite.eliteShare)); mobs = Math.max(10, Math.round(mobs * R.elite.mobShare)); }
+    const waves = U.clamp(Math.round(mobs / 12), 3, CFG.WAVES);
+    return { type: 'battle', level, depth, count: mobs, elites, waves, interval: R.battle.interval, cap: R.battle.cap, mobHp: CFG.MOB_HP, hpScale: hs, hpScaleN: hn, atkScale: as };
   };
 
   // ---------------------------------------------------------------- 奖励
@@ -192,10 +196,10 @@
   Run.reward = function (run, node) {
     const k = 1 + 0.6 * run.act, R = { soul: 0, gold: 0, exp: 0, jade: 0, tier: 0, relic: -1, heal: 0 };
     switch (node.type) {
-      case 'battle': R.soul = 25 + 5 * node.layer; R.gold = 160 * k; R.exp = 130 * k; break;
-      case 'elite': R.soul = 60; R.gold = 290 * k; R.exp = 240 * k; R.tier = 1; R.relic = rollRarity(run.rnd, [50, 36, 12, 2]); break;
+      case 'battle': R.gold = 160 * k; R.exp = 130 * k; break;                 // 第十一版：战斗房的符石来自钱袋，不再固定发放，也不再必给三选一
+      case 'elite': R.gold = 290 * k; R.exp = 240 * k; R.tier = 1; R.relic = rollRarity(run.rnd, [50, 36, 12, 2]); break;
       case 'chest': R.soul = 20; R.gold = 100 * k; R.exp = 80 * k; R.tier = 1; break;
-      case 'boss': R.soul = 120; R.gold = 680 * k; R.exp = 580 * k; R.jade = 80; R.tier = 2; R.relic = rollRarity(run.rnd, [0, 50, 40, 10]); R.heal = 0.25; break;
+      case 'boss': R.gold = 680 * k; R.exp = 580 * k; R.jade = 80; R.tier = 2; R.relic = rollRarity(run.rnd, [0, 50, 40, 10]); R.heal = 0.25; break;
     }
     return R;
   };

@@ -3,7 +3,7 @@
   const cf = document.querySelector('#confirm:not(.hidden) [data-act=confirmno]');
   if (cf) { cf.click(); return 'confirm cancel'; }      // 游戏内确认框：回归时一律选「取消」，不放弃远征
   const click = sel => { const b = ui.querySelector(sel); if (b) { b.click(); return true; } return false; };
-  if (m === 'battle') { const S = d.S; if (!S.over) { d.auto(true, 0.9); d.ff(90, 0.9); } if (S.over) d.finish(); return 'battle ' + (S.won ? 'won' : 'lost') + ' act' + (d.run.act + 1) + ' hp' + Math.round(d.run.hp); }
+  if (m === 'battle') { const S = d.S; if (!S.over) { d.auto(true, 0.9); d.ff(300, 0.9); } if (S.over) d.finish(); return 'battle ' + (S.won ? 'won' : 'lost') + ' act' + (d.run.act + 1) + ' hp' + Math.round(d.run.hp); }
   if (m === 'room') {
     const S = d.S, R = S.room, panel = !!ui.querySelector('[data-act]');
     if (!panel) {                                   // 人在房间里：木桩房快进，奇遇 / 商店走到对象旁边按空格

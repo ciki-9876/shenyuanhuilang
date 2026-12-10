@@ -154,14 +154,15 @@
     const node = Run.node(run, run.cur), kind = Run.resolve(run, node);
     if (!S.won) { endRun(false); return; }
     const mems = Run.members(run);
-    S.heroes.forEach((h, i) => { mems[i].hp = h.alive ? h.hp : mems[i].hpMax; });      // 倒下的队友下一间房满血归队
+    // 钱袋：捡到的人拿钱；倒下的队友下一间房满血归队
+    S.heroes.forEach((h, i) => { mems[i].hp = h.alive ? h.hp : mems[i].hpMax; mems[i].soul += Math.round((h.bagSoul || 0) * (1 + (mems[i].st.m.soulMul || 0))); });
     const R = Run.reward(run, { type: kind, layer: node.layer });
     gain(R);
     if (R.heal) for (const m of mems) Run.heal(run, R.heal, m);
     const got = Run.bank(run);
-    // 首领倒下：每人先选遗物，再选圣物，然后进下一幕
+    // 第十一版：战斗房不再必给三选一（钱袋代替）；首领房仍然每人先选遗物、再选圣物，然后进下一幕
     advanceAfter = kind === 'boss';
-    offers = mems.map(m => ({ type: 'item', m, tier: R.tier, R, got })).concat(advanceAfter ? mems.map(m => ({ type: 'relic', m, boss: true })) : []);
+    offers = advanceAfter ? mems.map(m => ({ type: 'item', m, tier: R.tier, R, got })).concat(mems.map(m => ({ type: 'relic', m, boss: true }))) : [];
     nextOffer();
   }
   /** 远征结束（阵亡 / 通关 / 放弃）：把这一趟赚到的局外奖励存进存档。 */
@@ -327,6 +328,11 @@
         case 'debuff': if (!f.hero) UI.banner(f.name + '：' + f.desc, 'boss'); break;
         case 'revive': UI.banner('不屈：免死一次', 'heal'); break;
         case 'clear': A.play('heal'); UI.banner('房间清空', 'wave'); break;
+        case 'wave': UI.banner('第 ' + f.i + ' / ' + f.n + ' 波', 'wave'); break;
+        case 'countdown': A.play('boss'); UI.banner('深渊阴影 ' + f.sec + ' 秒后降临', 'boss'); break;
+        case 'ring': A.play('boss'); UI.banner(f.boss ? '阴影收紧 · 击杀首领，逃生门才会开启' : '逃生门已开启 · 所有存活队员进门', f.boss ? 'boss' : 'heal'); break;
+        case 'inportal': if (f.hero === 0) UI.banner('已进门 · 等队友进来', 'wave'); break;
+        case 'escape': A.play('heal'); UI.banner('逃生成功', 'wave'); break;
         case 'over': A.play('over'); break;
       }
       V.handle(f, S);

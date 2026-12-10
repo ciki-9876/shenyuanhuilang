@@ -38,6 +38,17 @@
 - 异变圣物 / 异变遗物（黑市专属，带负面效果）改 `data.js` 的 `G.MUT_RELICS` / `MUT_ARCH`；负面效果用 `*HpCost` `castVuln` `dmgTaken` `healDown` `goldMul` `soulMul` `roomHpLoss` `lmbFizzle` `rmbSpCost` 等修正键，钩子在 `logic.js` 的 `selfHurt` / `hurt` / `heal` / `makeHero`
 - 异变道具要能被查到、能生效，但不进常规三选一：`Run.relicsOf` / `Run.itemsOf` 包含它们，`Run.offerRelics` / `Run.offerItems` / `Run.rest` 过滤掉 `mut`
 
+## 战斗房（第十一版）
+
+- 波次导演在 `logic.js` 的 `director`：用 `S.wave`（第几波、这一波还剩多少小怪 / 精英），总数按 `spec.count` / `spec.elites`。最后一波要拿余数，否则会多刷。不要再用 `toSpawn` 判胜负
+- 缩圈状态在 `S.ring`：`countdown`（倒计时）→ `shrink`（缩圈）→ `open`（收到最小）。阴影伤害和开门判定在 `ringStep`；战斗房的胜负只由逃生门决定（自定义波次仍然清场即胜）
+- 钱袋在 `S.bags`：击杀时掉落（爆炸连带死的不掉），拾取记到 `h.bagSoul`，战斗结束时由 `main.js` / `tools/sim.js` 写回成员的符石
+- 进了逃生门的人 `h.escaped`：怪不再以他为目标、不再挤他、伤害对他无效、人站定不动。改 `nearestHero` / `collide` / `hurt` / `hurtPct` 时别漏了这个判断
+- 精英：`spawn(S, type, { elite: true })` 把头领级变体当精英（更壮、更痛、更大），池子在 `elitePool`；石像巨像这类天生精英用 `CFG.ELITE_BASE_HP`
+- 机器人：`bot.js` 的 `tail()`（捡钱袋 + 缩圈逃生）放在最后，没有目标提前返回时也要走它
+- 画面：`view.js` 的 `syncRing`（阴影环、逃生门、钱袋），`numbers.js` 的 `drawRing`（顶部状态和逃生门标签）。`drawRing` 里别用 `W` 做局部变量名——那是画布宽度
+- 数值在 `data.js` 的 `CFG.MOB_HP` / `ELITE_*` / `WAVES` / `WAVE_*` / `RING_*` / `PORTAL_R` / `BAG` / `TEAM_ROOM` / `ROOM`；改完跑 `node tools/battletest.js`
+
 ## 事件房 / 商店房
 
 - 房间复用战斗状态：`spec.type === 'room'`、`S.room`（`kind: 'dummy' | 'npc' | 'shop'`、`props[]`、`tick`），没有敌人，`G.step` 里不刷怪、不判清场。玩法逻辑在 `minigame.js`，模型在 `view.js` 的 `ROOM_BUILD` / `syncRoom`，叠加层在 `numbers.js` 的 `drawRoom`

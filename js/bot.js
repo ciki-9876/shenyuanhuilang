@@ -57,6 +57,23 @@
     return function (S, o, h) {
       o.fire = false; o.alt = false; o.ult = false; o.skills.length = 0; o.aim = null; o.move = null;
       if (S.over) return o;
+      const tail = () => {
+      // 收尾：捡钱袋、缩圈逃生（优先级最高）
+      // 钱袋：队长去捡（队友不抢）；场上没怪时跑远一点去捡
+      const idle = S.enemies.length === 0;
+      if (p.isLeader && !p.escaped && S.bags && S.bags.length) { let bb = null, bd = idle ? 60 : 5; for (const b of S.bags) { const d = Math.hypot(b.x - p.x, b.d - p.d); if (d < bd) { bd = d; bb = b; } } if (bb && bd > 0.5) o.move = { x: (bb.x - p.x) / bd, d: (bb.d - p.d) / bd }; }
+      // 缩圈逃生（优先级最高）：圈外或贴边就往圈心走；该走了就进门
+      const ring = S.ring;
+      if (ring && ring.phase !== 'countdown') {
+        const pd = Math.hypot(ring.cx - p.x, ring.cd - p.d) || 0.001, L = S.p;
+        const leadIn = L.alive && Math.hypot(ring.cx - L.x, ring.cd - L.d) <= CFG.PORTAL_R;
+        // 队长（模拟里的机器人）：场上没怪了、缩圈过半、或残血就走；队友：等队长进门再跟进去
+        const wantOut = p.isLeader ? ((idle && (!S.bags.length || S.t - ring.t0 > 8)) || ring.t / ring.dur > 0.35 || p.hp < p.maxHp * 0.5) : leadIn;
+        if (p.escaped) o.move = null;
+        else if (pd > ring.r - (wantOut ? 1 : 3)) o.move = { x: (ring.cx - p.x) / pd, d: (ring.cd - p.d) / pd };
+        else if (ring.portal && wantOut) o.move = pd > 0.5 ? { x: (ring.cx - p.x) / pd, d: (ring.cd - p.d) / pd } : null;
+      }
+      };
       const p = h || S.p, dist = e => Math.hypot(e.x - p.x, e.d - p.d);          // h：操控哪一名队员（省略时是队长）
       const B = G.CHARS[p.charId].basic;
       const style = B.kind === 'melee' ? (p.charId === 'lan' ? 'assassin' : 'brawl') : (p.charId === 'rin' ? 'healer' : 'ranged');
@@ -77,7 +94,7 @@
         if (e.markT > 0) marked++;
         if (e.tier === 'boss') boss = true;
       }
-      if (!best) { o.aim = { x: p.x, d: p.d + 6 }; return o; }
+      if (!best) { o.aim = { x: p.x, d: p.d + 6 }; return tail(); }
       // 普通人不会每帧换目标：锁定 0.25 秒再换
       if (!holdTarget || holdTarget.dead || hold <= 0) { holdTarget = best; hold = 0.25; }
       hold -= 1 / 60;
@@ -175,7 +192,7 @@
       }
       // 首领在读条：把能放的技能都砸上去抢破韧（读条结束前打断不掉就是全场重伤）
       if (S.hazards && S.hazards.some(z => z.kind === 'cast')) for (const k of ['q', 'w', 'e']) if (p.cd[k] <= 0 && p.skills[k] > 0 && !o.skills.includes(k)) o.skills.push(k);
-      return o;
+      return tail();
     };
   };
 })(globalThis.G = globalThis.G || {});

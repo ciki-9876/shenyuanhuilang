@@ -56,10 +56,21 @@
       { name: '第三幕 · 以太之庭', lv: [52, 62], bossLv: 70, boss: 'weaver' },
     ],
     LAYERS: 16,                      // 房间树层数：15 层 + 首领
+    // 第十一版战斗房：小怪 + 精英（10:1）逐波刷；刷完倒计时 → 缩圈 → 逃生门；击杀掉钱袋
+    MOB_HP: 0.15,                   // 小怪生命倍率（数量是旧版的 5 倍以上，单只必须很脆，一两下就倒）
+    ELITE_HP: 1.0, ELITE_ATK: 1.1, ELITE_SC: 1.25,       // 高强度变体被当成精英时的生命 / 攻击 / 体型加成
+    ELITE_BASE_HP: 0.6,             // 石像巨像这类「天生精英」的生命倍率（房间里精英多了，单只不能像以前那么厚）
+    WAVES: 5, WAVE_INTERVAL: 0.3, WAVE_MAX_T: 12, WAVE_REMAIN: 0.3,      // 每间房最多几波；波内刷怪间隔；上一波刷完最多等多久；上一波剩多少就刷下一波
+    RING_COUNT: 10,                 // 所有波次刷完后的倒计时（秒）
+    RING_TIME: 40, RING_TIME_BOSS: 75, RING_END: 3.5, RING_END_BOSS: 6,     // 缩圈时长 / 最终半径（首领房更慢、收得更小）
+    RING_DPS: 0.10, RING_TICK: 0.5, // 深渊阴影：每秒掉 10% 生命上限，每 0.5 秒结算一次
+    PORTAL_R: 1.6,                  // 逃生门半径：所有存活队员都站进来，这一关就结束
+    BAG: { mob: [2, 3, 5], elite: [20, 30, 50], boss: [150, 250, 400], chance: 0.6, pick: 1.5 },      // 钱袋：三幕里每只怪掉的符石 / 小怪掉落概率 / 拾取半径
+    TEAM_ROOM: 0.2,                // 队伍每多一个人，战斗房的怪物数量增加多少（按单人数量算，最多 100 只）
     ROOM: {
-      battle: { count: 5, perLayer: 0.7, perAct: 2, interval: 0.85, cap: 24 },
-      elite: { count: 4, perLayer: 1, interval: 1.0, cap: 18 },
-      boss: { addsEvery: 12, adds: 2 },
+      battle: { base: 20, perLayer: 2.5, perAct: 10, max: 100, maxElites: 10, interval: 0.3, cap: 50 },
+      elite: { mobShare: 0.5, eliteShare: 0.2 },       // 精英房：一半小怪，精英占 20%（最多 10 只）
+      boss: { addsEvery: 12, adds: 2, waves: 3 },
     },
   };
 

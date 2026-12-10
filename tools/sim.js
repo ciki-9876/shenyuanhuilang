@@ -61,13 +61,15 @@ function playRun(save, seed, skill) {
       log.battles++; log.time += S.t; log.timeByAct[run.act] += S.t; log.battlesByAct[run.act]++; log.hurtByAct[run.act] += S.taken; log.kills += S.kills;
       if (!S.won) { run.over = true; run.death = kind; break; }
       const mems = G.Run.members(run);
-      S.heroes.forEach((h, i) => { mems[i].hp = h.alive ? h.hp : mems[i].hpMax; });      // 倒下的队友下一间房满血归队
-      for (const m of mems) m.soul += R.soul;
+      // 钱袋：捡到的人拿钱；倒下的队友下一间房满血归队
+      S.heroes.forEach((h, i) => { mems[i].hp = h.alive ? h.hp : mems[i].hpMax; mems[i].soul += Math.round((h.bagSoul || 0) * (1 + (mems[i].st.m.soulMul || 0))); });
+      log.bags = (log.bags || 0) + S.heroes.reduce((n, h) => n + h.bagSoul, 0) / S.heroes.length;
+      log.left = (log.left || 0) + S.enemies.length;
       run.gold += R.gold; run.exp += R.exp; run.jade += R.jade;
       if (R.relic >= 0) run.drops.push(R.relic);
       if (R.heal) G.Run.heal(run, R.heal);
-      pickItem(run, save, R.tier);
-      if (kind === 'boss') { pickRelic(run, save); G.Run.advance(run); }     // 首领倒下：再选一个圣物，然后进下一幕
+      // 第十一版：战斗房不再必给三选一；首领房仍然先选遗物、再选圣物，然后进下一幕
+      if (kind === 'boss') { pickItem(run, save, R.tier); pickRelic(run, save); G.Run.advance(run); }
     } else if (kind === 'chest') {
       for (const m of G.Run.members(run)) m.soul += R.soul;
       run.gold += R.gold; run.exp += R.exp;
@@ -114,7 +116,7 @@ if (process.argv[2] === 'battle') {
   const act = +process.argv[3] || 0, layer = +process.argv[4] || 0, type = process.argv[5] || 'battle', lv = +process.argv[6] || 1;
   const save = freshSave(null, lv), run = G.Run.create(save, save.active, 1);
   run.act = act; pickRelic(run, save);
-  const S = fight(run, { type, level: type === 'boss' ? G.CFG.ACTS[act].bossLv : G.CFG.ACTS[act].lv[0] + layer, depth: act * 15 + layer, count: type === 'elite' ? 8 : 14, elites: type === 'elite' ? 1 : 0, interval: 0.7, cap: 26, boss: G.CFG.ACTS[act].boss, adds: 2, addsEvery: 12 }, 7, 0.9);
+  const S = fight(run, { type, level: type === 'boss' ? G.CFG.ACTS[act].bossLv : G.CFG.ACTS[act].lv[0] + layer, depth: act * 15 + layer, count: 14, elites: 1, waves: 3, interval: 0.3, cap: 50, mobHp: G.CFG.MOB_HP, boss: G.CFG.ACTS[act].boss, adds: 2, addsEvery: 12, addWaves: 3 }, 7, 0.9);
   const sn = G.snapshot(S);
   console.log(`[${type} 第${act + 1}幕 层${layer} 角色${lv}级] ${S.won ? '通关' : '阵亡'} 用时 ${G.U.fmtTime(S.t)}  击杀 ${sn.kills}  造成 ${sn.dealt}  承受 ${sn.taken}  剩余生命 ${sn.hp}/${sn.maxHp}`);
   process.exit(0);
@@ -135,4 +137,5 @@ const perAct = [0, 1, 2].map(a => { const rs = rows.filter(r => r.log.battlesByA
 const hurtAct = [0, 1, 2].map(a => { const rs = rows.filter(r => r.log.battlesByAct[a] > 0); return rs.length ? Math.round(rs.reduce((t, r) => t + r.log.hurtByAct[a] / r.log.battlesByAct[a], 0) / rs.length) : '-'; });
 console.log(`  平均战斗 ${avg(r => r.log.battles).toFixed(1)} 场 / ${G.U.fmtTime(avg(r => r.log.time))}，各幕平均每场用时 ${perAct.join(' / ')}，各幕平均每场承受伤害 ${hurtAct.join(' / ')}`);
 console.log('  阵亡位置：', JSON.stringify(deaths));
+console.log(`  钱袋：每场战斗人均捡到 ${(rows.reduce((n, r) => n + (r.log.bags || 0), 0) / rows.reduce((n, r) => n + r.log.battles, 0)).toFixed(0)} 符石，逃生时场上还剩 ${(rows.reduce((n, r) => n + (r.log.left || 0), 0) / rows.reduce((n, r) => n + r.log.battles, 0)).toFixed(0)} 只怪`);
 console.log(`  房间：木桩试炼 ${avg(r => r.log.dummy || 0).toFixed(1)} 次（人均命中 ${avg(r => r.log.dummyHits || 0).toFixed(0)}、误伤小可爱 ${avg(r => r.log.dummyBad || 0).toFixed(1)}），奇遇 ${avg(r => r.log.npc || 0).toFixed(1)} 次；黑市 ${avg(r => r.log.black || 0).toFixed(1)} 人次，福星 ${avg(r => r.log.fortune || 0).toFixed(1)} 人次`);
