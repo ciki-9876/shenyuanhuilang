@@ -401,7 +401,7 @@
       const cid = m.charId, rel = Run.relicsOf(cid), items = Run.itemsOf(cid), C = CHARS[cid];
       const lv = ['lmb', 'rmb', 'q', 'w', 'e'].map(k => `<span>${G.SLOT_NAME[k]}「${skillName(cid, k)}」<b>${m.skills[k] ? 'Lv.' + m.skills[k] : '未解锁'}</b></span>`).join('');
       const rlist = m.relics.map(id => rel.find(r => r.id === id)).filter(Boolean).map(r => `<div class="boon-row r4"><i class="ico">${G.icon('relic', r.id, { charId: cid })}</i><b>${esc(r.name)}</b><span>${esc(G.withKeys(cid, r.desc, Meta.save))}</span></div>`).join('') || '<div class="empty">还没有圣物。</div>';
-      const ilist = m.items.map(key => { const at = key.lastIndexOf('@'), it = items.find(x => x.id === key.slice(0, at)), rar = +key.slice(at + 1); return it ? `<div class="boon-row r${rar}"><i class="ico">${G.icon('item', it.id, { rar })}</i><b>${esc(G.withKeys(cid, it.name, Meta.save))}</b><span>${esc(G.withKeys(cid, it.desc(rar), Meta.save))}</span></div>` : ''; }).join('') || '<div class="empty">还没有遗物。</div>';
+      const seen = {}, ilist = m.items.map(key => { const at = key.lastIndexOf('@'), id = key.slice(0, at), it = items.find(x => x.id === id), rar = +key.slice(at + 1), n = seen[id] = (seen[id] || 0) + 1; return it ? `<div class="boon-row r${rar}"><i class="ico">${G.icon('item', it.id, { rar })}</i><b>${esc(G.withKeys(cid, it.name, Meta.save))}${n > 1 ? ' ×' + n : ''}</b><span>${esc(G.withKeys(cid, it.desc(rar), Meta.save))}</span></div>` : ''; }).join('') || '<div class="empty">还没有遗物。</div>';
       return `<h3>${C.name}${m === run ? '（队长）' : ''} · 符石 ${m.soul}</h3><div class="run-bar">${lv}</div>
         <div class="cols"><div class="col list"><h3>圣物 ${m.relics.length}</h3>${rlist}</div><div class="col detail"><h3>遗物 ${m.items.length}</h3>${ilist}</div></div>`;
     };
@@ -422,7 +422,7 @@
   /** 遗物卡：品质色、名称、效果、对应的技能与等级变化。 */
   function itemCard(o, m, act, arg, extra) {
     const it = o.item, T = G.ITEM_TIERS[o.rar], sl = it.slot, cid = m.charId;
-    const tag = sl ? (sl === 'r' ? `奥义「${G.skillLabel(cid, 'r', Meta.save)}」` : `${G.SLOT_NAME[sl]}「${G.skillLabel(cid, sl, Meta.save)}」${m.skills[sl] ? `Lv.${m.skills[sl]} → ${m.skills[sl] + 1}` : '未解锁 → 解锁'}`) : '通用遗物';
+    const own = Run.stacks(m, it.id), tag = (sl ? (sl === 'r' ? `奥义「${G.skillLabel(cid, 'r', Meta.save)}」` : `${G.SLOT_NAME[sl]}「${G.skillLabel(cid, sl, Meta.save)}」${m.skills[sl] ? `Lv.${m.skills[sl]} → ${m.skills[sl] + 1}` : '未解锁 → 解锁'}`) : '通用遗物') + (own ? ` · 已有 ${own} 层，再拿数值叠加` : '');
     return `<button class="card ${it.mut ? 'mut' : ''}" style="border-color:${it.mut ? '' : T.c}" data-act="${act}" data-arg="${arg}"><div class="card-top"><i class="ico">${G.icon('item', it.id, { rar: o.rar })}</i><div><div class="rar" style="color:${T.c}">${T.n}遗物</div><b>${esc(G.withKeys(cid, it.name, Meta.save))}</b></div></div><p>${esc(G.withKeys(cid, it.desc(o.rar), Meta.save))}</p><div class="build">${tag}</div>${extra || ''}</button>`;
   }
   function relicCard(r, m) {
@@ -455,7 +455,8 @@
     const tabs = mems.length > 1 ? `<div class="row">${mems.map((x, i) => `<button class="btn small ghost ${i === mi ? 'off' : ''}" data-act="shopm" data-arg="${i}">${CHARS[x.charId].name}<kbd>符石 ${x.soul}</kbd></button>`).join('')}</div>` : '';
     let body = '';
     if (sh.type === 'regular') {
-      body = `<div class="cards">${sh.offers.map((o, i) => itemCard(o, m, 'buy', i, `<div class="price ${m.soul >= o.price ? '' : 'off'}">${o.price} 符石</div>`)).join('') || '<div class="empty">这个货架卖空了。</div>'}</div>
+      body = `<p class="lede">同一件遗物最多叠 ${CFG.ITEM_STACK_MAX} 层（数值叠加）。越买越贵：每多 1 件道具涨 ${Math.round(CFG.SHOP.perPiece * 100)}%，每深入一幕再涨 ${Math.round((CFG.SHOP.actMul - 1) * 100)}%。连续 ${CFG.PITY_ROOMS} 间房没拿到道具的人，老板会白送一件。</p>
+      <div class="cards">${sh.offers.map((o, i) => itemCard(o, m, 'buy', i, `<div class="price ${m.soul >= o.price ? '' : 'off'}">${o.price} 符石</div>`)).join('') || '<div class="empty">这个货架卖空了。</div>'}</div>
         <div class="row"><button class="btn ghost ${m.soul >= sh.potion.price ? '' : 'off'}" data-act="buypotion">${nm}回复 35% 生命<kbd>${sh.potion.price} 符石</kbd></button>
         </div>`;
     } else if (sh.type === 'black') {
@@ -495,7 +496,7 @@
   function shop(d) { return roomshop(d); }      // 货架只以安全屋摊位的形式出现
   function rest(d) {
     return `<section class="screen"><div class="panel">${head('休整', true)}${runStatus(d.run)}<p class="lede">火堆还旺着。歇一会儿，或者静下心来想一想。</p>
-      <div class="row"><button class="btn ${d.text ? 'off' : ''}" data-act="rest" data-arg="heal">休整<kbd>回复 40% 生命</kbd></button><button class="btn ghost ${d.text ? 'off' : ''}" data-act="rest" data-arg="meditate">冥想<kbd>获得一个通用强化</kbd></button></div>
+      <div class="row"><button class="btn ${d.text ? 'off' : ''}" data-act="rest" data-arg="heal">休整<kbd>回复 40% 生命</kbd></button><button class="btn ghost ${d.text ? 'off' : ''}" data-act="rest" data-arg="meditate">冥想<kbd>每人 +${CFG.REST_SOUL} 符石</kbd></button></div>
       ${d.text ? `<div class="result-text">${esc(d.text)}</div><div class="row"><button class="btn" data-act="leave">继续</button></div>` : ''}</div></section>`;
   }
   function event(d) {

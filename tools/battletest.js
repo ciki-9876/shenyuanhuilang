@@ -106,13 +106,15 @@ for (const act of [0, 1, 2]) {
 
 console.log('六、首领房：首领倒下才开逃生门');
 {
-  const { S } = battle(false, 0, 14, 'boss');
+  const { S } = battle(false, 0, 14, 'boss'), boss0 = S.enemies.find(e => e.id === S.bossId);
+  boss0.maxHp *= 4; boss0.hp = boss0.maxHp;                 // 先把首领加厚：保证缩圈开始时它还活着（现在的数值下它可能提前被打掉）
   const bot = G.makeBot(0.9, 3), inp = idle();
   let ringAt = -1, portalWhileBoss = null;
   while (!S.over && S.t < 200) {
     bot(S, inp); G.step(S, inp, DT);
     for (const f of S.fx) if (f.type === 'ring') ringAt = S.t;
-    if (S.ring && S.ring.phase !== 'countdown' && S.bossId && portalWhileBoss === null) portalWhileBoss = S.ring.portal;
+    const b = S.enemies.find(e => e.id === S.bossId);
+    if (S.ring && S.ring.phase !== 'countdown' && b && !b.dead && portalWhileBoss === null) { portalWhileBoss = S.ring.portal; b.maxHp = 1; b.hp = 1; }      // 记下首领活着时门的状态，然后让它一碰就倒
     S.fx.length = 0;
   }
   ok('首领活着时门是关的', portalWhileBoss === false, `缩圈开始于 ${ringAt.toFixed(1)}s`);

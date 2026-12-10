@@ -57,6 +57,9 @@ for (const team of [false, true]) {
   }
   console.log(`500 局 × 3 章共 ${visits} 次安全屋：奇遇 NPC 次数不是 ${want} 的章数（应为 0）: ${notExact}，缺常规商人（应为 0）: ${noMerchant}，未知 NPC（应为 0）: ${unknown}`);
   console.log('奇遇 NPC 种类分布：', Object.keys(cnt).map(k => k + ' ' + cnt[k]).join('，'));
+  const eventIds = G.CFG.SAFE_NPC_MIX.map(x => x[0]).filter(id => id !== 'black' && id !== 'fortune'), missing = eventIds.filter(id => !G.EVENTS.some(e => e.id === id));
+  console.log('要站着说话的奇遇 NPC（' + eventIds.join('、') + '）在 G.EVENTS 里缺的（应为空）:', missing.join(',') || '无');
+  for (const id of ['black', 'fortune', 'healer']) { const RS = G.createRoom(G.Run.create(s, s.active, 4), 'safe', { seed: 4, act: 0, stalls: [{ type: 'regular' }].concat(id === 'black' || id === 'fortune' ? [{ type: id }] : []), npc: id }); console.log('安全屋里奇遇是', id, '→ NPC', RS.room.npc ? RS.room.npc.ev : '无', '| 事件', RS.room.ev ? RS.room.ev.name : '无', '| 摊位', RS.room.stalls.map(x => x.type).join(',')); }
   const run = G.Run.create(s, s.active, 3); run.soul = 2000;
   for (const type of ['regular', 'black', 'fortune']) {
     const sh = G.Run.stallStock(run, { type }, run);
@@ -70,6 +73,37 @@ for (const team of [false, true]) {
     else console.log('福星：', sh.gifts.map(g => g.label).join(' / '));
   }
 }
+// 局内道具的投放（第十一版批 3）：可叠加、三选一偏向主技能、越买越贵、保底、冥想给钱
+{
+  const s = fresh(false), run = G.Run.create(s, s.active, 21);
+  const it = G.itemsFor(run.charId).find(x => x.id === run.charId + '_q_dmg'), one = (() => { const m = G.ST.newMods(); it.apply(m, 1); return m.qDmg; })();
+  const ok1 = G.Run.takeItem(run, it.id + '@1', s, run), ok2 = G.Run.takeItem(run, it.id + '@1', s, run), ok3 = G.Run.takeItem(run, it.id + '@1', s, run);
+  console.log('叠加：第 1 次', ok1, '第 2 次', ok2, '第 3 次（应失败）', ok3, '| 修正键 qDmg', run.st.m.qDmg.toFixed(3), '（一件是', one.toFixed(3), '，两件应翻倍）| 遗物数', run.items.length);
+  let shown = 0;
+  for (let i = 0; i < 300; i++) for (const o of G.Run.offerItems(run, 1, run)) if (o.item.id === it.id) shown++;
+  console.log('300 次三选一里出现已叠满的遗物（应为 0）:', shown);
+  const r2 = G.Run.create(s, s.active, 22);
+  G.Run.takeItem(r2, G.itemsFor(r2.charId).find(x => x.slot === 'q').id + '@0', s, r2);
+  let miss = 0, mainShare = 0;
+  for (let i = 0; i < 300; i++) { const of = G.Run.offerItems(r2, 1, r2); if (!of.some(o => o.item.slot === 'q')) miss++; mainShare += of.filter(o => o.item.slot === 'q').length / of.length; }
+  console.log('300 次三选一里没有主技能遗物的次数（应为 0）:', miss, '| 主技能遗物占比', (mainShare / 300 * 100).toFixed(0) + '%');
+  const price = (r, n, act) => { r.act = act; r.relics = []; r.items = []; for (let i = 0; i < n; i++) r.items.push(G.itemsFor(r.charId)[i].id + '@0'); return G.Run.stallStock(r, { type: 'regular' }, r); };
+  const p0 = price(run, 0, 0), p10 = price(run, 10, 0), p20 = price(run, 10, 2);
+  console.log('常规商人三件的价格：0 件道具', p0.offers.map(o => o.price).join('/'), '| 10 件道具', p10.offers.map(o => o.price).join('/'), '| 10 件道具 · 第三幕', p20.offers.map(o => o.price).join('/'), '| 药剂', p0.potion.price, '→', p20.potion.price);
+  run.act = 0; const b0 = G.Run.stallStock(run, { type: 'black' }, run); run.act = 2; const b2 = G.Run.stallStock(run, { type: 'black' }, run);
+  console.log('黑市遗物价格：第一幕', b0.prices.join('/'), '→ 第三幕', b2.prices.join('/'), '| 异变圣物', b0.relicPrices.join('/'), '→', b2.relicPrices.join('/'));
+  const r3 = G.Run.create(s, s.active, 23);
+  G.Run.endRoom(r3); G.Run.endRoom(r3);
+  const g1 = G.Run.safeHouse(r3).gifts.length;                       // 连续 2 间房没拿到：送
+  G.Run.takeItem(r3, G.itemsFor(r3.charId)[0].id + '@0', s, r3); G.Run.endRoom(r3); G.Run.endRoom(r3);
+  const g2 = G.Run.safeHouse(r3).gifts.length;                       // 拿到后只过了 1 间房：不送
+  G.Run.endRoom(r3);
+  const g3 = G.Run.safeHouse(r3).gifts.length;                       // 又过 1 间：送
+  console.log('保底：连续 2 间房没拿到 → 送', g1, '（应为 1）；拿到后再过 1 间 → 送', g2, '（应为 0）；再过 1 间 → 送', g3, '（应为 1）');
+  const s0 = r3.soul;
+  console.log('冥想：', G.Run.rest(r3, 'meditate'), '符石', s0, '→', r3.soul);
+}
+
 // 安全屋的房间：商人、奇遇 NPC、出口
 {
   const s = fresh(false), run = G.Run.create(s, s.active, 9);

@@ -43,7 +43,7 @@
       aimId: 0, aimPt: null, aimShape: null, preview: null, aimKey: null,
       enemies: [], nextId: 1, pending: [], spawnT: 0.5, toSpawn: 0, elitesLeft: 0, addsT: 0, bossId: 0, listI: 0,
       wave: { i: 0, left: 0, elites: 0, need: 0, wait: 0 },          // 第十一版：刷到第几波、这一波还剩多少小怪 / 精英
-      kills: 0, dealt: 0, taken: 0, shots: 0, fx: [],
+      kills: 0, dealt: 0, taken: 0, takenRing: 0, takenSelf: 0, takenDot: 0, takenBy: { normal: 0, elite: 0, boss: 0 }, shots: 0, fx: [],
       eshots: [], zones: [], pshots: [], swings: [], hazards: [],          // 敌人的弹道、延迟落点、角色的子弹、这一帧的近战挥击、首领模组的预警
       bags: [], bagId: 1, ring: null,                       // 掉在地上的钱袋；缩圈（countdown 倒计时 → shrink 缩圈 → open 收到最小）
       mobHp: spec.mobHp || 1, hpScale: spec.hpScale || 1, hpScaleN: spec.hpScaleN || 1, atkScale: spec.atkScale || 1,      // 队伍越大，怪越硬、越痛（一个人时都是 1）
@@ -79,7 +79,7 @@
     if (!(pct > 0)) return;
     const amt = Math.min(h.hp - 1, Math.round(h.maxHp * pct));
     if (amt <= 0) return;
-    h.hp -= amt; S.taken += amt;
+    h.hp -= amt; S.taken += amt; S.takenSelf += amt;
     S.fx.push({ type: 'hurt', amount: amt, hero: h.id, self: true });
   }
   function gainEnergy(p, n) { p.energy = Math.min(p.st.energyMax, p.energy + n * p.st.err); }
@@ -127,8 +127,9 @@
     opt = opt || {};
     const T = TYPES[type], L = S.spec.level;
     const elite = !!opt.elite && T.tier === 'normal';                 // 高强度变体被当成精英：更壮、更痛、更大
+    const atkMul = elite ? CFG.ELITE_ATK : T.tier === 'normal' ? CFG.MOB_ATK : 1;      // 攻击倍率：落点 / 爆炸 / 弹道也按它算（见 hurt）
     const tier = elite ? 'elite' : T.tier, hpMul = elite ? CFG.ELITE_HP : (T.tier === 'normal' ? S.mobHp : (T.tier === 'elite' ? CFG.ELITE_BASE_HP : 1)), sc = elite ? CFG.ELITE_SC : 1;
-    const hp = Math.round(CFG.HP1 * T.hp * ST.curve(CFG.CURVE_HP, L) * hpMul * (T.tier === 'normal' ? (elite ? S.hpScale : S.hpScaleN) : S.hpScale)), atk = CFG.ATK1 * T.atk * ST.curve(CFG.CURVE_ATK, L) * S.atkScale * (elite ? CFG.ELITE_ATK : 1);
+    const hp = Math.round(CFG.HP1 * T.hp * ST.curve(CFG.CURVE_HP, L) * hpMul * (T.tier === 'normal' ? (elite ? S.hpScale : S.hpScaleN) : S.hpScale)), atk = CFG.ATK1 * T.atk * ST.curve(CFG.CURVE_ATK, L) * S.atkScale * atkMul;
     // 弱点：从可操控角色使用的四个元素里抽 2 个（精英 / 首领 3 个）。弱点属性抗性 0%，其余 20%。
     const pool = G.PLAY_EL.slice(), weak = [];
     for (let i = 0; i < (tier === 'normal' ? 2 : 3); i++) weak.push(pool.splice(Math.floor(S.rnd() * pool.length), 1)[0]);
@@ -137,7 +138,7 @@
     const x0 = opt.x != null ? opt.x : S.rnd.range(-HW + 1.5, HW - 1.5);
     const e = {
       id: S.nextId++, type, tier, name: elite ? '精英·' + T.name : T.name, level: L, x: x0, y: T.y, d: opt.d != null ? opt.d : S.rnd.range(AR.D - 5, AR.D - 1),
-      hp, maxHp: hp, atk, def: Math.round((200 + 10 * L) * (T.defMul || 1)), spd: T.spd * (1 + 0.002 * S.depth), r: T.r * sc, h: T.h * sc, scMul: sc, ph: S.rnd.range(0, 6.28), age: 0,
+      hp, maxHp: hp, atk, atkMul, def: Math.round((200 + 10 * L) * (T.defMul || 1)), spd: T.spd * (1 + 0.002 * S.depth), r: T.r * sc, h: T.h * sc, scMul: sc, ph: S.rnd.range(0, 6.28), age: 0,
       tough: T.tough, tmax: T.tough, broken: false, stun: 0, stunMax: 0, frozen: false, slowT: 0, slow: 0, dots: [], vuln: 0, defShred: 0, defShredT: 0,
       weak, res, eres: tier === 'normal' ? 0 : tier === 'elite' ? 0.2 : 0.4, ehr: 0, critRate: 0, critDmg: 0, dmgRed: 0,
       flash: 0, wind: 0, atkT: T.atkEvery * 0.8, dead: false, walking: true, engaged: false, enraged: false,
@@ -970,7 +971,7 @@
       for (const h of S.heroes) {
         if (!h.alive || Math.hypot(h.x - R.cx, h.d - R.cd) <= R.r) continue;
         const amt = h.maxHp * CFG.RING_DPS * CFG.RING_TICK;
-        h.hp -= amt; S.taken += amt;
+        h.hp -= amt; S.taken += amt; S.takenRing += amt;
         S.fx.push({ type: 'hurt', amount: amt, hero: h.id, shadow: true });
         down(S, h);
         if (S.over) return;
@@ -1000,8 +1001,8 @@
     if (S.over || !h.alive || h.escaped) return;
     const st = h.st;
     // 敌人打玩家：同样走防御倍率、易伤、伤害减免
-    // 落点 / 爆炸（传了 k）：等级基础攻击 × k；普通出手（没传 k）：怪物自身的攻击 × atk 倍率
-    const atk = (k != null ? CFG.ATK1 * ST.curve(CFG.CURVE_ATK, e.level) : e.atk) * (e.buff || 1);
+    // 落点 / 爆炸 / 弹道（传了 k）：等级基础攻击 × k；普通出手（没传 k）：怪物自身的攻击 × atk 倍率。两条路都吃队伍倍率和精英 / 小怪的攻击倍率
+    const atk = (k != null ? CFG.ATK1 * ST.curve(CFG.CURVE_ATK, e.level) * S.atkScale * e.atkMul : e.atk) * (e.buff || 1);
     const r = ST.damage({ level: e.level, atk, critRate: 0, critDmg: 0, dmg: null, allDmg: 0 },
       { def: st.def, res: null, vuln: h.vuln + (st.m.dmgTaken || 0), dmgRed: st.dmgRed + h.guard, tough: false }, { mult: k != null ? k : T.atk, el: T.el, canCrit: false, rnd: S.rnd });
     hurtApply(S, h, e, T, r.amount, k);
@@ -1030,6 +1031,7 @@
     }
     if (h.qT > 0 && h.st.m.qThorns > 0 && e && !e.dead) applyDot(S, h, e, EL[h.el].dot, 1, Math.max(0, h.st.m.qThorns - 1));      // 不灭熔炉：被击中反弹灼烧
     h.hp -= amt; S.taken += amt;
+    if (e && S.takenBy[e.tier] != null) S.takenBy[e.tier] += amt;      // 记账：这一下是小怪、精英还是首领打的
     S.fx.push({ type: 'hurt', amount: amt, hero: h.id });
     if (H) {
       if (H.slow) { h.slow = Math.max(h.slow, H.slow); h.slowT = H.slowDur || 2; }                    // 缚灵：减速
@@ -1473,7 +1475,7 @@
     // 中毒等持续伤害：每秒跳一次
     for (let i = p.pdots.length - 1; i >= 0; i--) {
       const d = p.pdots[i]; d.t -= dt; d.tick -= dt;
-      if (d.tick <= 0) { d.tick += 1; const amt = Math.round(p.maxHp * d.pct); p.hp -= amt; S.taken += amt; S.fx.push({ type: 'hurt', amount: amt, hero: p.id, dot: true }); down(S, p); if (S.over || !p.alive) return; }
+      if (d.tick <= 0) { d.tick += 1; const amt = Math.round(p.maxHp * d.pct); p.hp -= amt; S.taken += amt; S.takenDot += amt; S.fx.push({ type: 'hurt', amount: amt, hero: p.id, dot: true }); down(S, p); if (S.over || !p.alive) return; }
       if (d.t <= 0) p.pdots.splice(i, 1);
     }
     // 移动（WASD）：在战场范围内自由走
@@ -1623,7 +1625,7 @@
       wave: S.wave.i, bags: S.bags.length, ring: S.ring ? { phase: S.ring.phase, r: +S.ring.r.toFixed(1), portal: S.ring.portal, cx: +S.ring.cx.toFixed(1), cd: +S.ring.cd.toFixed(1) } : null, energy: Math.round(p.energy), sp: p.sp,
       team: S.heroes.map(h => ({ charId: h.charId, hp: Math.round(h.hp), maxHp: h.maxHp, alive: h.alive, x: +h.x.toFixed(1), d: +h.d.toFixed(1) })),
       alive: S.enemies.length, by, nearest: S.enemies.length ? +Math.min(...S.enemies.map(e => Math.hypot(e.x - p.x, e.d - p.d))).toFixed(1) : null, broken, stunned,
-      kills: S.kills, dealt: Math.round(S.dealt), taken: Math.round(S.taken), pshots: S.pshots.length,
+      kills: S.kills, dealt: Math.round(S.dealt), taken: Math.round(S.taken), takenRing: Math.round(S.takenRing), takenBy: { normal: Math.round(S.takenBy.normal), elite: Math.round(S.takenBy.elite), boss: Math.round(S.takenBy.boss) }, pshots: S.pshots.length,
       boss: boss ? { hp: Math.round(boss.hp), maxHp: boss.maxHp, tough: Math.round(boss.tough), broken: boss.broken } : null,
       cd: { q: +p.cd.q.toFixed(1), w: +p.cd.w.toFixed(1), e: +p.cd.e.toFixed(1) },
     };

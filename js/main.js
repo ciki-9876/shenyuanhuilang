@@ -136,9 +136,15 @@
   /** 安全屋：每个房间之后的中转站。常规商人必出，奇遇 NPC 按章节预算出现。 */
   function enterSafe() {
     pendingSafe = false;
+    Run.endRoom(run);
     const sh = Run.safeHouse(run);
     S = G.createRoom(run, 'safe', { seed: seed + run.rooms * 31 + 7, act: run.act, stalls: sh.stalls, npc: sh.npc });
     enterRoom('安全屋');
+    if (sh.gifts.length) {                         // 保底：连续两间房没拿到强化道具的人，商人白送一件
+      backToRoom = true;
+      offers = sh.gifts.map(id => ({ type: 'item', m: Run.members(run).find(x => x.charId === id), tier: 1, gift: true }));
+      nextOffer();
+    }
   }
   /** 回地图。中间夹着安全屋：每打完一间房先进一次。 */
   function toMap() { if (pendingSafe && run && !run.over) enterSafe(); else go('map'); }
@@ -158,7 +164,7 @@
       return;
     }
     const name = G.CHARS[q.m.charId].name;
-    if (q.type === 'item') { const ex = { boss: !!q.boss }; if (q.R) { ex.R = q.R; ex.got = q.got; } chest(q.m, q.tier, ex); }
+    if (q.type === 'item') { const ex = { boss: !!q.boss }; if (q.R) { ex.R = q.R; ex.got = q.got; } if (q.gift) ex.title = '老板送的 · ' + name; chest(q.m, q.tier, ex); }
     else go('relicpick', { title: (q.first ? '开局圣物 · ' : '首领圣物 · ') + name, offers: Run.offerRelics(run, q.first, q.m), m: q.m });
   }
   /** 给每个队员排一份遗物三选一。 */
@@ -289,7 +295,7 @@
       case 'roomdone': if (offers.length) nextOffer(); else endRoom(); break;
       case 'leaveroom': endRoom(); break;
       case 'leave': if (mode === 'room') go('room'); else if (offers.length) nextOffer(); else toMap(); break;      // 房间里：关掉面板回到房间（安全屋从出口离开）
-      case 'rest': ctx.text = Run.rest(run, arg, s); go('rest'); break;
+      case 'rest': ctx.text = Run.rest(run, arg); go('rest'); break;
       case 'eventopt': {
         const res = Run.event(run, ctx.ev, arg, s);
         if (S && S.room) S.room.npcDone = true;

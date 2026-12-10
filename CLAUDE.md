@@ -37,6 +37,8 @@
 - 新增圣物 / 遗物改 `data.js` 的 `G.RELICS` / `G.RELICS_UNIVERSAL` / `ARCH` / `UNI`；机制钩子在 `logic.js` 的 `fireBasic` / `fireSkill` / `cast` / `pending`
 - 异变圣物 / 异变遗物（黑市专属，带负面效果）改 `data.js` 的 `G.MUT_RELICS` / `MUT_ARCH`；负面效果用 `*HpCost` `castVuln` `dmgTaken` `healDown` `goldMul` `soulMul` `roomHpLoss` `lmbFizzle` `rmbSpCost` 等修正键，钩子在 `logic.js` 的 `selfHurt` / `hurt` / `heal` / `makeHero`
 - 异变道具要能被查到、能生效，但不进常规三选一：`Run.relicsOf` / `Run.itemsOf` 包含它们，`Run.offerRelics` / `Run.offerItems` / `Run.rest` 过滤掉 `mut`
+- 同一件遗物最多叠 `CFG.ITEM_STACK_MAX` 层：`Run.stacks(m, id)` 数层数，`Run.takeItem` / `Run.offerItems` / `Run.rest` / 黑市货架都按它过滤；`Run.mods` 逐条 apply，所以数值自然叠加
+- 三选一偏向已经在投的技能（`Run.offerItems`）：主技能权重 8、其他叠过的技能 4、通用 2、别的 1，已有一层的再 ×1.5；三张里至少一张是主技能的
 
 ## 战斗房（第十一版）
 
@@ -45,10 +47,11 @@
 - 钱袋在 `S.bags`：击杀时掉落（爆炸连带死的不掉），拾取记到 `h.bagSoul`，战斗结束时由 `main.js` / `tools/sim.js` 写回成员的符石。拾取时发 `gain` 事件（带 `hero` 和 `coin`），`numbers.js` 的 `drawGains` 画金币图标 + 数值
 - 进了逃生门的人 `h.escaped`：怪不再以他为目标、不再挤他、伤害对他无效、人站定不动。改 `nearestHero` / `collide` / `hurt` / `hurtPct` 时别漏了这个判断
 - 精英：`spawn(S, type, { elite: true })` 把头领级变体当精英（更壮、更痛、更大），池子在 `elitePool`；石像巨像这类天生精英用 `CFG.ELITE_BASE_HP`
+- 攻击倍率：出生时记在 `e.atkMul`（小怪 `CFG.MOB_ATK`、变体精英 `CFG.ELITE_ATK`、其余 1），近战、落点、爆炸、弹道都乘它——`hurt` 的两条路都吃队伍倍率和 `atkMul`。一百只小怪围上来时「单只打人不疼」是硬要求
 - 机器人：`bot.js` 的 `tail()`（捡钱袋 + 缩圈逃生）放在最后，没有目标提前返回时也要走它。贪还是走不再写死在 `tail()` 里，改由 `ai.js` 的决策层给意图（`h.intent.mode`：fight / loot / escape / follow），`tail()` 只负责把意图变成移动方向
 - 决策层：`ai.js` 用 Yuka 的 goal 模块（`js/vendor/yuka-goal.js`，MIT，别改 vendor 里的代码）做打分仲裁，四个候选的分数在 `scores()`，阈值在 `CFG.AI`。`G.AI.intent(S, h)` 每帧调用、每 0.5 秒重新仲裁；全 0 分时退回打架。浏览器里用 `G.debug.ai()` 看当前意图和分数
 - 画面：`view.js` 的 `syncRing`（阴影环、逃生门、钱袋），`numbers.js` 的 `drawRing`（顶部状态和逃生门标签）。`drawRing` 里别用 `W` 做局部变量名——那是画布宽度
-- 数值在 `data.js` 的 `CFG.MOB_HP` / `ELITE_*` / `WAVES` / `WAVE_*` / `RING_*` / `PORTAL_R` / `BAG` / `TEAM_ROOM` / `ROOM`；改完跑 `node tools/battletest.js`
+- 数值在 `data.js` 的 `CFG.MOB_HP` / `MOB_ATK` / `ELITE_*` / `BOSS_HP` / `WAVES` / `WAVE_*` / `RING_*` / `PORTAL_R` / `BAG` / `TEAM_ROOM` / `ROOM`；改完跑 `node tools/battletest.js`
 
 ## 陷阱躲避（事件房）
 
@@ -79,6 +82,11 @@
 - 里面有什么由 `Run.safeHouse(run)` 决定：常规商人必出；奇遇 NPC 按章节预算出现（`CFG.SAFE_NPC_PER_ACT`，每次按「这一章还差几次 / 还剩几次安全屋」掷骰，章末刚好用完）。黑市 / 福星是摊位（走 `shop` 面板），其余是事件 NPC（走 `event` 面板，`Run.event`）
 - 奇遇 NPC 给的三选一挑完后回到安全屋（`backToRoom`），不是直接回地图；每位 NPC 每次进安全屋只招呼一次（`S.room.npcDone`）
 - 地图上没有商店房了：`MAP_ODDS` 和 `Run.resolve` 里都没有 `shop`，商人也不再卖装备
+- 定价（`CFG.SHOP`）：常规商人三件是 `base × (1 + step × 序号)`，再乘「这个队员已有道具数 × perPiece」和 `actMul ^ 幕数`；黑市、药剂随幕数涨。越买越贵是故意的：免费来源拿得多的人，后面买得少，总数自己会稳在 32–36
+- 保底（`CFG.PITY_ROOMS`）：`Run.endRoom(run)` 记下每个人连续几间房没拿到道具，`Run.safeHouse` 把够数的人放进 `gifts`；`main.js` 的 `enterSafe()` 进屋后先发保底（`backToRoom` 回到安全屋）
+- 奇遇里直接送 / 换道具的（福星、赌局、祭坛、旅人）只占 `CFG.SAFE_NPC_MIX` 的 9%：每章 10 次奇遇里约 0.9 次，其余是黑市、医师、铁匠、迷途。黑市 / 福星是摊位，**不要**再给它们建站着说话的 NPC（建了会多出一个点不得的假 NPC）
+- 休整的冥想给符石（`CFG.REST_SOUL`），不再直接给遗物
+- 改完跑 `node tools/roomtest.js` 和 `node tools/economy.js`
 - 玩家可见的文案不要写回星铁的叫法（见下方「用语」）
 
 ## 飘字与镜头抖动

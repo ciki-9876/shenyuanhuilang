@@ -85,10 +85,10 @@
     const run = { seed, rnd: U.rng(seed), charId, act: 0, layer: -1, cur: null, map: [], hp: 0, hpMax: 0, st: null,
       skills: { lmb: 1, rmb: 1, q: 0, w: 0, e: 0 },          // 技能等级：0 = 未解锁。开局只有轻击和重击
       relics: [], items: [],                                  // 圣物 id；遗物 key（id@品质）
-      soul: 0, rooms: 0, bosses: 0, gold: 0, exp: 0, jade: 0, drops: [], total: { gold: 0, exp: 0, jade: 0, relics: 0 }, over: false, won: false, mates: [] };
+      soul: 0, rooms: 0, bosses: 0, gold: 0, exp: 0, jade: 0, drops: [], total: { gold: 0, exp: 0, jade: 0, relics: 0 }, over: false, won: false, mates: [], dry: 0, got: false };
     // 队友：存档里「编队」选的角色（最多 3 个，不含队长，没解锁的不上）。每个队友有自己的等级、装备、局内道具和符石。
     const team = (save.team || []).filter(id => id !== charId && save.chars[id] && save.chars[id].owned).slice(0, 3);
-    for (const id of team) run.mates.push({ charId: id, st: null, hp: 0, hpMax: 0, skills: { lmb: 1, rmb: 1, q: 0, w: 0, e: 0 }, relics: [], items: [], soul: 0 });
+    for (const id of team) run.mates.push({ charId: id, st: null, hp: 0, hpMax: 0, skills: { lmb: 1, rmb: 1, q: 0, w: 0, e: 0 }, relics: [], items: [], soul: 0, dry: 0, got: false });
     for (let a = 0; a < CFG.ACTS.length; a++) run.map.push(makeMap(run.rnd, a));
     for (const m of Run.members(run)) { Run.refresh(run, save, m); m.hp = m.hpMax; }
     return run;
@@ -114,22 +114,26 @@
     m.st = st; m.hpMax = st.hp;
     if (old) m.hp = Math.max(1, Math.min(st.hp, m.hp + Math.max(0, st.hp - old)));
   };
+  /** 某个队员某件遗物叠了几层。 */
+  Run.stacks = function (m, id) { let n = 0; for (const k of m.items) if (k.slice(0, k.lastIndexOf('@')) === id) n++; return n; };
+  /** 一间房结束：记下每个人连续几间房没拿到强化道具（拿到过就清零）。安全屋据此决定送不送保底。 */
+  Run.endRoom = function (run) { for (const m of Run.members(run)) { m.dry = m.got ? 0 : m.dry + 1; m.got = false; } };
   /** 拿一个圣物：对应技能解锁并 +1 级。 */
   Run.takeRelic = function (run, id, save, m) {
     m = m || run;
     const r = Run.relicsOf(m.charId).find(x => x.id === id);
     if (!r || m.relics.includes(id)) return false;
-    m.relics.push(id);
+    m.relics.push(id); m.got = true;
     if (r.slot && r.slot !== 'r') m.skills[r.slot]++;          // 奥义不设等级
     Run.refresh(run, save, m);
     return true;
   };
-  /** 拿一件遗物：对应技能解锁并 +1 级。 */
+  /** 拿一件遗物：对应技能解锁并 +1 级。同一件可以再拿，数值叠加，最多 CFG.ITEM_STACK_MAX 层。 */
   Run.takeItem = function (run, key, save, m) {
     m = m || run;
     const at = key.lastIndexOf('@'), it = Run.itemsOf(m.charId).find(x => x.id === key.slice(0, at));
-    if (!it || m.items.includes(key)) return false;
-    m.items.push(key);
+    if (!it || Run.stacks(m, it.id) >= CFG.ITEM_STACK_MAX) return false;
+    m.items.push(key); m.got = true;
     if (it.slot && it.slot !== 'r') m.skills[it.slot]++;
     Run.refresh(run, save, m);
     return true;
@@ -147,12 +151,21 @@
   Run.offerItems = function (run, tier, m) {
     m = m || run;
     const w = [[50, 32, 15, 3, 0], [20, 40, 30, 9, 1], [0, 20, 45, 28, 7]][tier] || [50, 32, 15, 3, 0];
-    const pool = Run.itemsOf(m.charId).filter(it => !it.mut && !m.items.some(k => k.slice(0, k.lastIndexOf('@')) === it.id)), out = [];      // 异变遗物只在黑市卖
-    while (out.length < 3 && pool.length) {
-      const it = pool.splice(Math.floor(run.rnd() * pool.length), 1)[0];
-      out.push({ key: it.id + '@' + run.rnd.weighted(w.map((x, i) => [i, x])), item: it, rar: 0 });
-      out[out.length - 1].rar = +out[out.length - 1].key.split('@')[1];
-    }
+    const all = Run.itemsOf(m.charId), pool = all.filter(it => !it.mut && Run.stacks(m, it.id) < CFG.ITEM_STACK_MAX), out = [];      // 异变遗物只在黑市卖；叠满的不再出
+    // 越堆越容易出：已经叠了一层的技能权重更高，投得最多的那个技能最高（还没有遗物时看第一件圣物的技能）；三张里至少有一张是它的
+    const slotN = {};
+    for (const k of m.items) { const it = all.find(x => x.id === k.slice(0, k.lastIndexOf('@'))); if (it && it.slot) slotN[it.slot] = (slotN[it.slot] || 0) + 1; }
+    const main = Object.keys(slotN).sort((a, b) => slotN[b] - slotN[a])[0] || (all.length && Run.relicsOf(m.charId).find(r => m.relics.includes(r.id) && r.slot) || {}).slot || null;
+    const weight = it => (it.slot && it.slot === main ? 8 : it.slot && slotN[it.slot] ? 4 : it.slot ? 1 : 2) * (Run.stacks(m, it.id) ? 1.5 : 1);
+    const card = it => { const rar = run.rnd.weighted(w.map((x, i) => [i, x])); return { key: it.id + '@' + rar, item: it, rar }; };
+    const take = () => {
+      let tot = 0; for (const it of pool) tot += weight(it);
+      let r = run.rnd() * tot, i = 0;
+      for (; i < pool.length - 1; i++) { r -= weight(pool[i]); if (r < 0) break; }
+      out.push(card(pool.splice(i, 1)[0]));
+    };
+    while (out.length < 3 && pool.length) take();
+    if (main && !out.some(o => o.item.slot === main)) { const i = pool.findIndex(it => it.slot === main); if (i >= 0) out[out.length - 1] = card(pool.splice(i, 1)[0]); }
     return out;
   };
 
@@ -163,7 +176,7 @@
     const level = node.type === 'boss' ? A.bossLv : A.lv[0] + Math.round((A.lv[1] - A.lv[0]) * node.layer / (MAP_H - 1));
     // 队伍越大怪越多、越硬：普通房间按人数加量加血，精英 / 首领加得更多，攻击也略涨（一个人时都是 1）
     const n = 1 + (run.mates ? run.mates.length : 0), cs = 1 + CFG.TEAM_ROOM * (n - 1), hs = 1 + CFG.TEAM_BOSS * (n - 1), hn = 1 + CFG.TEAM_HP * (n - 1), as = 1 + CFG.TEAM_ATK * (n - 1);
-    if (node.type === 'boss') return { type: 'boss', level, depth, boss: A.boss, adds: R.boss.adds * n, addsEvery: R.boss.addsEvery, addWaves: R.boss.waves, hpScale: hs, hpScaleN: hn, atkScale: as };
+    if (node.type === 'boss') return { type: 'boss', level, depth, boss: A.boss, adds: R.boss.adds * n, addsEvery: R.boss.addsEvery, addWaves: R.boss.waves, hpScale: hs * CFG.BOSS_HP, hpScaleN: hn, atkScale: as };
     // 小怪 + 精英 10:1：小怪随进度涨到 100 只封顶，精英 1–10 只；精英房一半小怪、精英更多
     let mobs = Math.min(R.battle.max, Math.round((R.battle.base + R.battle.perLayer * node.layer + R.battle.perAct * run.act) * cs));
     let elites = U.clamp(Math.round(mobs / 10), 1, R.battle.maxElites);
@@ -202,19 +215,13 @@
 
   // ---------------------------------------------------------------- 休整、事件
   Run.heal = function (run, pct, m) { m = m || run; m.hp = Math.min(m.hpMax, m.hp + Math.round(m.hpMax * pct)); };
-  /** 休整：全队回复 40% 生命，或每人冥想得到一件通用遗物。 */
-  Run.rest = function (run, how, save) {
+  /** 休整：全队回复 40% 生命，或每人冥想捡到 CFG.REST_SOUL 符石。
+   *  第十一版：冥想不再直接给遗物——道具统一在安全屋买，冥想给钱，免得道具来得太密。 */
+  Run.rest = function (run, how) {
     const mems = Run.members(run);
     if (how === 'heal') { for (const m of mems) Run.heal(run, 0.4, m); return '全队睡了一觉，回复了 40% 生命。'; }
-    const got = [];
-    for (const m of mems) {
-      const pool = Run.itemsOf(m.charId).filter(it => !it.mut && !it.slot && !m.items.some(k => k.slice(0, k.lastIndexOf('@')) === it.id));
-      if (!pool.length) { Run.heal(run, 0.2, m); continue; }
-      const b = pool[Math.floor(run.rnd() * pool.length)], rar = run.rnd.weighted([[0, 40], [1, 35], [2, 20], [3, 5]]);
-      Run.takeItem(run, b.id + '@' + rar, save, m);
-      got.push(G.CHARS[m.charId].name + '：' + G.ITEM_TIERS[rar].n + '遗物「' + b.name + '」');
-    }
-    return got.length ? '冥想中各有所悟——' + got.join('；') + '。' : '已经没有什么可想的了，全队回复了 20% 生命。';
+    for (const m of mems) m.soul += CFG.REST_SOUL;
+    return '冥想中各有所悟，每人捡到 ' + CFG.REST_SOUL + ' 符石。';
   };
   /** 事件：返回 { text, offer? }。offer 为 'legend' 时给史诗以上的三选一，'normal' 给普通三选一。损失生命和获得符石对全队生效。 */
   Run.event = function (run, ev, opt, save) {
@@ -253,24 +260,28 @@
   // ---------------------------------------------------------------- 安全屋：商人与奇遇
   /** 安全屋里有什么：常规商人必出；奇遇 NPC 每章固定出现 CFG.SAFE_NPC_PER_ACT 次。
    *  每次进安全屋按「这一章还差几次 / 还剩几次安全屋」的概率掷骰，章末刚好用完（不会多也不会少）。
-   *  奇遇 NPC：黑市 / 福星是摊位，其余是站着说话的事件 NPC（医师、赌局、祭坛、迷途、铁匠、旅人）。 */
+   *  奇遇 NPC：黑市 / 福星是摊位，其余是站着说话的事件 NPC（医师、赌局、祭坛、迷途、铁匠、旅人）。
+   *  还要在进安全屋前调一次 Run.endRoom(run)：保底（gifts）看的就是它记下的「连续几间房没拿到」。 */
   Run.safeHouse = function (run) {
     const left = MAP_H - 1 - run.layer;                 // 这一章还要进几次安全屋（含这一次）：剩下的层 + 首领
     const s = run.safe && run.safe.act === run.act ? run.safe : (run.safe = { act: run.act, left: CFG.SAFE_NPC_PER_ACT });
     let npc = null;
     if (s.left > 0 && run.rnd() < s.left / left) { s.left--; npc = run.rnd.weighted(CFG.SAFE_NPC_MIX); }
-    return { stalls: [{ type: 'regular' }].concat(npc === 'black' || npc === 'fortune' ? [{ type: npc }] : []), npc };
+    const gifts = Run.members(run).filter(m => m.dry >= CFG.PITY_ROOMS).map(m => m.charId);      // 保底：连续 PITY_ROOMS 间房没拿到强化道具的人，商人白送一件
+    return { stalls: [{ type: 'regular' }].concat(npc === 'black' || npc === 'fortune' ? [{ type: npc }] : []), npc, gifts };
   };
   /** 某个摊位对某名队员的货架。常规：遗物三选一 + 药剂；黑市：异变遗物 + 异变圣物；福星：三选一的免费赠礼。 */
   Run.stallStock = function (run, stall, m) {
-    const price = [50, 80, 110];
+    const am = CFG.SHOP.actMul ** run.act, rd = v => Math.round(v * am / 5) * 5;      // 越往后的章节越贵（钱袋也越多）
     if (stall.type === 'black') {
-      const w = [20, 40, 30, 9, 1], pool = G.mutItemsFor(m.charId).filter(it => !m.items.some(k => k.slice(0, k.lastIndexOf('@')) === it.id)), items = [];
+      const w = [20, 40, 30, 9, 1], pool = G.mutItemsFor(m.charId).filter(it => Run.stacks(m, it.id) < CFG.ITEM_STACK_MAX), items = [];
       while (items.length < 3 && pool.length) { const it = pool.splice(Math.floor(run.rnd() * pool.length), 1)[0], rar = run.rnd.weighted(w.map((x, i) => [i, x])); items.push({ key: it.id + '@' + rar, item: it, rar }); }
       const relics = G.mutRelicsFor(m.charId, m.relics).slice(0, 3);
-      return { type: 'black', items, relics, prices: [150, 220, 300], relicPrices: [260, 340, 420] };
+      return { type: 'black', items, relics, prices: [390, 545, 700].map(rd), relicPrices: [625, 780, 935].map(rd) };
     }
     if (stall.type === 'fortune') return { type: 'fortune', gifts: [{ kind: 'item', label: '一件遗物', sub: '普通品质三选一' }, { kind: 'soul', label: '80 符石', sub: '局内货币' }, { kind: 'heal', label: '回复 30% 生命', sub: '' }], taken: !!stall.taken && stall.taken[m.charId] };
-    return { type: 'regular', offers: Run.offerItems(run, 1, m).map((o, i) => ({ item: o.item, key: o.key, rar: o.rar, price: price[i] })), potion: { price: 40, heal: 0.35 } };
+    // 越买越贵：第 1/2/3 件递增；这个队员每多 1 件道具（圣物 + 遗物）再涨一截，免得前期一口气把好东西买光
+    const n = m.relics.length + m.items.length, k = CFG.SHOP;
+    return { type: 'regular', offers: Run.offerItems(run, 1, m).map((o, i) => ({ item: o.item, key: o.key, rar: o.rar, price: rd(k.base * (1 + k.step * i) * (1 + k.perPiece * n)) })), potion: { price: rd(k.potion), heal: 0.35 } };
   };
 })(globalThis.G = globalThis.G || {});

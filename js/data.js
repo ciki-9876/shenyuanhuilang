@@ -32,8 +32,13 @@
     DECOY_GOLD: 15, DECOY_HP: 0.02,   // 打中小可爱的惩罚：扣金币、扣生命上限的比例
     // 安全屋（每个房间之后都进）：常规商人必出；奇遇 NPC 每章固定出现 SAFE_NPC_PER_ACT 次
     SAFE_NPC_PER_ACT: 10,              // 每章奇遇 NPC 出现的次数（需求是 8–12 个，取 10）
-    SAFE_NPC_MIX: [['black', 14], ['fortune', 14], ['healer', 16], ['smith', 10], ['gamble', 12], ['altar', 10], ['lost', 12], ['traveler', 12]],      // 奇遇 NPC 的种类和权重
+    SAFE_NPC_MIX: [['black', 22], ['fortune', 4], ['healer', 26], ['smith', 22], ['lost', 21], ['gamble', 2], ['altar', 1], ['traveler', 2]],      // 奇遇 NPC 的种类和权重（直接送 / 换道具的只占 9%：每章约 0.9 次，免得道具来得太密）
     SAFE_HEAL: 0.35,                   // 医师：全队回复多少生命
+    // 局内道具的投放（第十一版批 3）
+    ITEM_STACK_MAX: 2,                 // 同一件遗物最多叠几层（数值叠加）
+    PITY_ROOMS: 2,                     // 连续几间房没拿到强化道具，下一次进安全屋时商人白送一件
+    REST_SOUL: 150,                    // 休整时冥想：每人捡到多少符石（第十一版起冥想不再直接给遗物，道具统一在安全屋买）
+    SHOP: { base: 640, step: 0.3, perPiece: 0.02, actMul: 1.1, potion: 60 },      // 常规商人定价：第 1/2/3 件是 base × (1 + step × 序号)；这个队员每多 1 件道具再涨 perPiece；每深入一幕 ×actMul
     TEAM_AI_SKILL: 0.75,            // AI 队友的操作水平（1 = 百发百中，0.5 = 普通玩家）
     TEAM_COUNT: 0.6,                // 队伍每多一个人，普通房间的怪物数量增加多少（按单人数量算）
     TEAM_HP: 0.5,                   // 队伍每多一个人，普通怪的生命增加多少
@@ -84,15 +89,16 @@
     // 解密（js/puzzles.js）：45 秒内尽量解，每人按自己的完成度结算
     PUZ_TIME: 45, PUZ_SOUL: 100, PUZ_BASE_SOUL: 20, PUZ_FRAG_MAX: 8, PUZ_FRAG_TIER1: 4, PUZ_FRAG_TIER2: 8,      // 满完成度 100 符石 + 8 片碎片；4 片普通三选一，8 片（解完）精英三选一
     PUZ_PEN: { runes: 5, sokoban: 5, pairs: 3, mirror: 2, lamps: 4 },      // 各种失误扣多少符石
-    MOB_HP: 0.15,                   // 小怪生命倍率（数量是旧版的 5 倍以上，单只必须很脆，一两下就倒）
-    ELITE_HP: 1.0, ELITE_ATK: 1.1, ELITE_SC: 1.25,       // 高强度变体被当成精英时的生命 / 攻击 / 体型加成
+    MOB_HP: 0.15, MOB_ATK: 0.55,    // 小怪生命 / 攻击倍率（数量是旧版的 5 倍以上：单只必须很脆、打人也不疼，否则一百只围上来谁都得死）
+    ELITE_HP: 1.0, ELITE_ATK: 0.9, ELITE_SC: 1.25,       // 高强度变体被当成精英时的生命 / 攻击 / 体型加成
     ELITE_BASE_HP: 0.6,             // 石像巨像这类「天生精英」的生命倍率（房间里精英多了，单只不能像以前那么厚）
     WAVES: 5, WAVE_INTERVAL: 0.3, WAVE_MAX_T: 12, WAVE_REMAIN: 0.3,      // 每间房最多几波；波内刷怪间隔；上一波刷完最多等多久；上一波剩多少就刷下一波
     RING_COUNT: 10,                 // 所有波次刷完后的倒计时（秒）
-    RING_TIME: 40, RING_TIME_BOSS: 75, RING_END: 3.5, RING_END_BOSS: 6,     // 缩圈时长 / 最终半径（首领房更慢、收得更小）
+    RING_TIME: 40, RING_TIME_BOSS: 110, RING_END: 3.5, RING_END_BOSS: 8,     // 缩圈时长 / 最终半径（首领房更慢、收得更小）
     RING_DPS: 0.10, RING_TICK: 0.5, // 深渊阴影：每秒掉 10% 生命上限，每 0.5 秒结算一次
+    BOSS_HP: 0.8,                  // 首领生命倍率（第十一版：首领房是限时缩圈的攻防战，首领太厚会让单人玩家在限时内打不完）
     PORTAL_R: 1.6,                  // 逃生门半径：所有存活队员都站进来，这一关就结束
-    BAG: { mob: [2, 3, 5], elite: [20, 30, 50], boss: [150, 250, 400], chance: 0.6, pick: 1.5 },      // 钱袋：三幕里每只怪掉的符石 / 小怪掉落概率 / 拾取半径
+    BAG: { mob: [1, 2, 3], elite: [8, 12, 20], boss: [60, 100, 160], chance: 0.45, pick: 1.5 },      // 钱袋：三幕里每只怪掉的符石 / 小怪掉落概率 / 拾取半径
     TEAM_ROOM: 0.2,                // 队伍每多一个人，战斗房的怪物数量增加多少（按单人数量算，最多 100 只）
     ROOM: {
       battle: { base: 20, perLayer: 2.5, perAct: 10, max: 100, maxElites: 10, interval: 0.3, cap: 50 },
@@ -734,7 +740,7 @@
   G.ROOM = {
     battle: { name: '战斗', icon: '⚔', desc: '一队敌人。通关后开启宝箱。' },
     elite: { name: '精英', icon: '✦', desc: '有强敌坐镇。宝箱品质更高，并掉落装备。' },
-    rest: { name: '休整', icon: '☾', desc: '回复生命，或静心冥想获得一个通用强化。' },
+    rest: { name: '休整', icon: '☾', desc: '回复生命，或静心冥想捡到符石。' },
     event: { name: '事件', icon: '?', desc: '未知的遭遇。' },
     chest: { name: '宝箱', icon: '▣', desc: '直接获得一个高品质强化。' },
     boss: { name: '首领', icon: '☠', desc: '镇守这一幕的尽头。' },
