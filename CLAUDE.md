@@ -39,12 +39,13 @@
 - 异变道具要能被查到、能生效，但不进常规三选一：`Run.relicsOf` / `Run.itemsOf` 包含它们，`Run.offerRelics` / `Run.offerItems` / `Run.rest` 过滤掉 `mut`
 - 同一件遗物最多叠 `CFG.ITEM_STACK_MAX` 层：`Run.stacks(m, id)` 数层数，`Run.takeItem` / `Run.offerItems` / `Run.rest` / 黑市货架都按它过滤；`Run.mods` 逐条 apply，所以数值自然叠加
 - 三选一偏向已经在投的技能（`Run.offerItems`）：主技能权重 8、其他叠过的技能 4、通用 2、别的 1，已有一层的再 ×1.5；三张里至少一张是主技能的
+- **多词条遗物**：`G.ITEM_COMBOS` / `G.UNI_COMBOS` 是两条 / 三条的组合，`G.ITEM_MULT` 是每条的打折（1 条 100%、2 条各 62%、3 条各 42%）。id 是 `角色_槽位_词条A+词条B`，`G.itemsFor` 末尾统一生成；加组合只改这两张表
 - 遗物卡上的「买了之后」来自 `Run.itemDelta`；`h.itemN` / `h.itemMax`（各技能投了几件、叠满几件）驱动技能栏的「×N」和角色身边环绕的光点
 
 ## 战斗房（第十一版）
 
 - 波次导演在 `logic.js` 的 `director`：用 `S.wave`（第几波、这一波还剩多少小怪 / 精英），总数按 `spec.count` / `spec.elites`。开场最后一波要拿余数，否则会多刷。阴影出现后进入循环（`looping`）：场上没满 100 只就继续刷下一波，刷到一半满了，这一波剩下的作废。不要再用 `toSpawn` 判胜负
-- 缩圈状态在 `S.ring`：`countdown`（倒计时）→ `shrink`（缩圈）→ `open`（收到最小）。阴影伤害和开门判定在 `ringStep`；战斗房的胜负只由逃生门决定（自定义波次仍然清场即胜）
+- 缩圈状态在 `S.ring`：`countdown`（倒计时 `CFG.RING_COUNT` = 3 秒）→ `shrink`（缩圈）→ `open`（收到最小）。阴影伤害和开门判定在 `ringStep`；战斗房的胜负只由逃生门决定（自定义波次仍然清场即胜）
 - 钱袋在 `S.bags`：击杀时掉落（爆炸连带死的不掉）；队长离钱袋 `CFG.BAG.leaderFirst` 米以内时队友不捡（留给队长），拾取记到 `h.bagSoul`，战斗结束时由 `main.js` / `tools/sim.js` 写回成员的符石。拾取时发 `gain` 事件（带 `hero` 和 `coin`），`numbers.js` 的 `drawGains` 画金币图标 + 数值
 - 进了逃生门的人 `h.escaped`：怪不再以他为目标、不再挤他、伤害对他无效、人站定不动。改 `nearestHero` / `collide` / `hurt` / `hurtPct` 时别漏了这个判断
 - 精英：`spawn(S, type, { elite: true })` 把头领级变体当精英（更壮、更痛、更大），池子在 `elitePool`；石像巨像这类天生精英用 `CFG.ELITE_BASE_HP`
@@ -67,7 +68,7 @@
 ## 解密（事件房）
 
 - `js/puzzles.js`：`G.PUZZLES.<变体> = { name, n, hint, init, tick, progress, ai, use }`（符文踏板 runes / 推石归位 sokoban / 翻牌配对 pairs / 折光引线 mirror / 点灯锁阵 lamps），公共部分 `G.PUZZLES.start / tick / end / ai / use / prompt`。开房：`G.createRoom(run, 'puzzle', { variant })`
-- 每人一个解题台（`h.station`），全队各解各的；完成度由各变体的 `progress(st)` 给出（0–1），房间在 45 秒到点、或全员解完 1 秒后结算。`P.tick` 以「完成度满了」为准判定解完，不依赖各变体自己记 `done`
+- 每人一个解题台（`h.station`），全队各解各的；完成度由各变体的 `progress(st)` 给出（0–1），房间在 45 秒到点、或全员解完 1 秒后结算。解完时记下 `st.finishT`，奖励系数 = `1 + CFG.PUZ_TIME_BONUS × (1 − 用时 / 45)`，作用在符石和碎片上。`P.tick` 以「完成度满了」为准判定解完，不依赖各变体自己记 `done`
 - 失误（踩错符文、推进死角、翻错牌、转镜子、点错灯）统一走 `lose()`：扣这一间攒下的符石，数值在 `CFG.PUZ_PEN`
 - 画面上的东西都是 `R.props` 里的道具（`pbase` 底板、`ptile`、`ppad`、`pblock`、`pcard`、`pmirror`、`pemitter`、`pcrystal`、`pbeam`、`plamp`），模型和状态同步在 `view.js` 的 `ROOM_BUILD` / `ROOM_SYNC`；牌面花色和空格提示画在 `numbers.js` 的 `drawRoom`
 - 数值在 `CFG.PUZ_*`。改完跑 `node tools/puzzletest.js`
@@ -75,24 +76,29 @@
 ## 事件房 / 安全屋
 
 - 房间复用战斗状态：`spec.type === 'room'`、`S.room`（`kind: 'dummy' | 'trap' | 'puzzle' | 'safe'`、`props[]`、`tick`），没有敌人，`G.step` 里不刷怪、不判清场。玩法逻辑在 `minigame.js`，模型在 `view.js` 的 `ROOM_BUILD` / `syncRoom`，叠加层在 `numbers.js` 的 `drawRoom`
-- 房间里的界面（货架、对话、结算、三选一）是盖在房间上的面板：`main.js` 的 `go()` 开头那个分支，`roomPanel` 有值时房间不推进；安全屋从出口离开才 `go('map')`，其他房间结束后 `toMap()` 先进安全屋
+- 房间里的界面（货架、对话、结算、三选一）是盖在房间上的面板：`main.js` 的 `go()` 开头那个分支，`roomPanel` 有值时房间不推进；房间结束后 `toMap()` 进安全屋，安全屋里只能走传送门出去
 - 限时玩法到点后 `S.room.over = true` → `main.js` 的 `roomDone()` → `G.roomApply` 把收益写回这一局 → `roomsum` 结算面板。给 `G.roomApply` 返回的奖励带 `type: 'item'`，否则会被当成圣物三选一
-- 数值在 `data.js` 的 `CFG.DUMMY_*` / `DECOY_*` / `TRAP_*` / `PUZ_*` / `SAFE_*`
+- 房间的传送门、宝箱、篝火模型在 `view.js` 的 `ROOM_BUILD`（`portal` / `chest` / `campfire`），门上方文字在 `numbers.js` 的 `drawRoom`
+- 数值在 `data.js` 的 `CFG.DUMMY_*` / `DECOY_*` / `TRAP_*` / `PUZ_*` / `SAFE_*` / `SHOP`
 
 ## 安全屋（第十一版）
 
-- 每个房间之后都进一次：`main.js` 的 `enter()` 置 `pendingSafe = true`，房间和它的奖励挑完后 `toMap()` → `enterSafe()`；在安全屋里从出口（`R.exit`）离开才 `go('map')`
+- 每个房间之后都进一次：`main.js` 的 `enter()` 置 `pendingSafe = true`，房间和它的奖励挑完后 `toMap()` → `enterSafe()`
+- **没有地图界面了**：安全屋里正前方是一排传送门（`R.portals`，`opt.portals` 给的是 `Run.options(run)`），门上方写下一间房的「图标 + 名字」和之后安全屋的奇遇。`main.js` 的 `portalStep()` 检测队长走进门（1.35 米内），1 秒后 `enter(node)`；门没有 `nodeId` 就是宝箱房 / 休整房回安全屋的门，走进去 `endRoom()`
+- 宝箱房和休整房也是场景房间（`kind: 'chest' / 'rest'`）：走到宝箱 / 篝火旁按空格，再从传送门回安全屋
+- 队友在安全屋 / 宝箱房 / 休整房**原地等**，队长选好传送门（`R.follow`）之后才跟进；见 `minigame.js` 的 `roomAI`
 - 里面有什么由 `Run.safeHouse(run)` 决定：常规商人必出；奇遇 NPC 按章节预算出现（`CFG.SAFE_NPC_PER_ACT`，每次按「这一章还差几次 / 还剩几次安全屋」掷骰，章末刚好用完）。黑市 / 福星是摊位（走 `shop` 面板），其余是事件 NPC（走 `event` 面板，`Run.event`）
 - 奇遇 NPC 给的三选一挑完后回到安全屋（`backToRoom`），不是直接回地图；每位 NPC 每次进安全屋只招呼一次（`S.room.npcDone`）
 - 地图上没有商店房了：`MAP_ODDS` 和 `Run.resolve` 里都没有 `shop`，商人也不再卖装备
-- 定价（`CFG.SHOP`）：常规商人三件是 `base × (1 + step × 序号)`，再乘「这个队员已有道具数 × perPiece」和 `actMul ^ 幕数`；黑市、药剂随幕数涨。越买越贵是故意的：免费来源拿得多的人，后面买得少，总数自己会稳在 32–36
+- 货架（`Run.shelf`）是所有角色共享的一份，买一件少一件：强化道具 `CFG.SHOP.count` 件（至少 `univMin` 件通用）、生命恢复、局外货币、局外装备。条目只记「槽位 + 词条 + 品质」，`Run.shelfItem` 买给谁就换成谁的那件
+- 定价（`CFG.SHOP.price`）：按品质分五档（普通 20–30 / 稀有 150–250 / 史诗 500–800 / 传说 1500–2500 / 神话 4000–6000），再乘 `perPiece × 已有件数` 和 `actMul ^ 幕数`。`Run.priceOf` 是唯一入口，`Run.buyShelf` 负责扣钱 + 从货架拿掉
 - 保底（`CFG.PITY_ROOMS`）：`Run.endRoom(run)` 记下每个人连续几间房没拿到道具，`Run.safeHouse` 把够数的人放进 `gifts`；`main.js` 的 `enterSafe()` 进屋后先发保底（`backToRoom` 回到安全屋）
 - 奇遇里直接送 / 换道具的（福星、赌局、祭坛、旅人）只占 `CFG.SAFE_NPC_MIX` 的 9%：每章 10 次奇遇里约 0.9 次，其余是黑市、医师、铁匠、迷途。黑市 / 福星是摊位，**不要**再给它们建站着说话的 NPC（建了会多出一个点不得的假 NPC）
 - 休整的冥想给符石（`CFG.REST_SOUL`），不再直接给遗物
 - 改完跑 `node tools/roomtest.js` 和 `node tools/economy.js`
-- 不用走到摊位前：安全屋里按 B 直接开常规商人的货架（`openStall(0)`）；货架按 `Run.itemScore` 排序，遗物卡上标「主技能」「能解锁」
+- 不用走到摊位前：安全屋里按 B 直接开货架（`openStall(0)`）
 - 刷新货架：`Run.rerollCost(run, stall)`（`CFG.SHOP.reroll`，同一间安全屋里每刷一次涨 50%），`main.js` 的 `case 'reroll'` 换一批 `ctx.shop`。模拟里的机器人买得起的里面没有主技能 / 第二技能遗物时会刷一次
-- 奇遇预告：`Run.peekSafe(run, node)` 只看不改，地图上每个可选节点标出「→ 黑市」；`Run.safeHouse` 兑现的是同一件事（随机源是「种子 + 房间 id」，不占全局随机数）
+- 奇遇预告：`Run.peekSafe(run, node)` 只看不改，安全屋的传送门上方标出「之后：黑市」；`Run.safeHouse` 兑现的是同一件事（随机源是「种子 + 房间 id」）
 
 ## 队友自己挑
 
@@ -101,10 +107,15 @@
 - 福星给队友的赠礼也走 `Run.autoItem`，不弹面板
 - 玩家可见的文案不要写回星铁的叫法（见下方「用语」）
 
-## 新手提示
+## 提示条
 
-- `main.js` 的 `hint(key, text, sec)`：每条只出现一次（`Meta.hintDone` 记在存档里），显示在顶部提示条（`UI.hint`，传 null 收起）。触发点：第一间战斗房（移动和攻击）、倒计时、逃生门、第一间安全屋、第一次三选一、第一次保底
-- `G.debug.hints(false)` 全部关掉，`G.debug.hints(true)` 重置（下次遇到时再出现）。加新提示就加一个触发点和一句不超过两行的话，别做成弹窗
+- `UI.hint(text, sec)` 是顶部那条短提示，只用于即时反馈（目前只有「能量不足」）；不要再加一次性的教学文案
+
+## ESC 菜单
+
+- 任何界面按 Esc / P 都能呼出（`main.js` 的 `toggleMenu()`），开着的时候模拟不推进（`frame()` 里 `!menuOpen`）
+- 四个 tab：技能（卡片底部列这个技能的遗物图标，悬停看效果）、伤害统计（`h.bstat`：每人每技能的伤害 / 治疗 / 控制次数和时长）、基础属性、局外养成（装备 + 魂印）。`UI.menu(on, ctx)`
+- 战报在 `logic.js` 的 `apply` / `heal` / `cc` 里按 `h.statKey`（施放中的技能）记；战斗结束时存进 `run.lastStat`
 
 ## 飘字与镜头抖动
 

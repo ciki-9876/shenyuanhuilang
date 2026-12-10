@@ -39,7 +39,7 @@ for (const layer of [0, 14]) {
     S.fx.length = 0; maxAlive = Math.max(maxAlive, S.enemies.length);
   }
   ok(`层 ${layer}：开场波刷出的小怪 / 精英数和规格一致`, atCount && atCount.mob === spec.count && atCount.elite === spec.elites, `倒计时开始时小怪 ${atCount && atCount.mob}/${spec.count} 精英 ${atCount && atCount.elite}/${spec.elites}；整间房累计小怪 ${spawned.mob}、精英 ${spawned.elite}，同屏峰值 ${maxAlive}`);
-  ok(`层 ${layer}：倒计时 10 秒后开始缩圈`, t.ring - t.count > 9.9 && t.ring - t.count < 10.2, `倒计时 ${t.count.toFixed(1)}s → 缩圈 ${t.ring.toFixed(1)}s`);
+  ok(`层 ${layer}：倒计时 ${CFG.RING_COUNT} 秒后开始缩圈`, t.ring - t.count > CFG.RING_COUNT - 0.1 && t.ring - t.count < CFG.RING_COUNT + 0.2, `倒计时 ${t.count.toFixed(1)}s → 缩圈 ${t.ring.toFixed(1)}s`);
   ok(`层 ${layer}：全员进门后结束`, S.won && S.over && t.esc > t.ring, `逃生 ${t.esc.toFixed(1)}s，击杀 ${S.kills}，队长捡到 ${S.p.bagSoul} 符石`);
 }
 

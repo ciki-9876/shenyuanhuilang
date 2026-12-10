@@ -36,11 +36,17 @@
     } else if (kind === 'puzzle') {
       R.variant = opt.variant || G.PUZZLES.pick(R); R.dur = CFG.PUZ_TIME; R.tick = G.PUZZLES.tick;
       G.PUZZLES.start(S);
-    } else if (kind === 'safe') {                      // 安全屋：左边常规商人，右边奇遇对象（黑市 / 福星是摊位，其余是 NPC），正前方是出口
+    } else if (kind === 'safe') {                      // 安全屋：货架 + 奇遇对象 + 通往下一间房的传送门
       R.stalls = opt.stalls; R.npcDone = false; R.enc = opt.npc || null;
-      R.stalls.forEach((st, i) => { st.i = i; st.x = i ? 7 : -7; st.d = 16; st.taken = {}; prop(R, 'stall', st.x, st.d, 1.6, { stall: i, kind: st.type }); });
-      if (opt.npc && opt.npc !== 'black' && opt.npc !== 'fortune') { R.ev = G.EVENTS.find(e => e.id === opt.npc); R.npc = prop(R, 'npc', 7, 13.5, 0.7, { ev: opt.npc }); }      // 黑市 / 福星是摊位，没有站着说话的 NPC
-      R.exit = prop(R, 'exit', 0, 19, 1.3);
+      R.stalls.forEach((st, i) => { st.i = i; st.x = i ? 7 : -7; st.d = 15; st.taken = {}; prop(R, 'stall', st.x, st.d, 1.6, { stall: i, kind: st.type }); });
+      if (opt.npc && opt.npc !== 'black' && opt.npc !== 'fortune') { R.ev = G.EVENTS.find(e => e.id === opt.npc); R.npc = prop(R, 'npc', 7, 12.5, 0.7, { ev: opt.npc }); }      // 黑市 / 福星是摊位，没有站着说话的 NPC
+      R.portals = (opt.portals || []).map((nd, i, a) => prop(R, 'portal', (i - (a.length - 1) / 2) * 7.2, 24, 1.5, { nodeId: nd.id, nodeType: nd.type, peeking: opt.peek ? opt.peek[nd.id] : null }));
+    } else if (kind === 'chest') {                     // 宝箱房：走到宝箱旁按空格开箱，再从传送门回安全屋
+      R.chest = prop(R, 'chest', 0, 17, 1.1, { opened: false });
+      R.exit = prop(R, 'portal', 0, 24, 1.5, { nodeId: '', nodeType: 'safe' });
+    } else if (kind === 'rest') {                      // 休整房：篝火旁按空格，再从传送门回安全屋
+      R.fire = prop(R, 'campfire', 0, 17, 1.2);
+      R.exit = prop(R, 'portal', 0, 24, 1.5, { nodeId: '', nodeType: 'safe' });
     }
     return S;
   };
@@ -50,7 +56,7 @@
     const R = S.room, p = S.p;
     if (!R || R.over) return null;
     let best = null, bd = 3.2;
-    for (const q of R.props) { if (q.type !== 'npc' && q.type !== 'stall' && q.type !== 'exit') continue; const dd = Math.hypot(q.x - p.x, q.d - p.d); if (dd < bd) { bd = dd; best = q; } }
+    for (const q of R.props) { if (q.type !== 'npc' && q.type !== 'stall' && q.type !== 'exit' && q.type !== 'chest' && q.type !== 'campfire') continue; const dd = Math.hypot(q.x - p.x, q.d - p.d); if (dd < bd) { bd = dd; best = q; } }
     return best;
   };
 
@@ -189,6 +195,9 @@
       }
     } else if (R.kind === 'trap') G.TRAPS.ai(S, o, h);      // 陷阱房：自己躲机关
     else if (R.kind === 'puzzle') G.PUZZLES.ai(S, o, h);   // 解密房：自己解自己的那一份
+    else if (R.kind === 'safe' || R.kind === 'chest' || R.kind === 'rest') {      // 中转房：队友原地等，队长选好传送门才跟进
+      if (R.follow && !h.isLeader) { const dx = R.follow.x - p.x, dd = R.follow.d - p.d, L = Math.hypot(dx, dd); if (L > 0.6) o.move = { x: dx / L, d: dd / L }; }
+    }
     else if (!h.isLeader) {                               // 队长由玩家操控；队友跟着队长走，但各站各的位置（围着队长 2.6 米一人一个方向），不挤成一团
       const L = S.p, a = h.id * 2.094 + 0.6, mx = clampX(L.x + Math.cos(a) * 2.6) - p.x, md = clampD(L.d + Math.sin(a) * 2.6) - p.d, ml = Math.hypot(mx, md);
       if (ml > 0.8) o.move = { x: mx / ml, d: md / ml };

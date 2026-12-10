@@ -329,7 +329,7 @@
       const st = h.station, V = P[st.type];
       V.tick(S, R, st, dt);
       st.prog = V.progress(st); h.stat.prog = st.prog; h.stat.time = Math.min(R.t, R.dur); h.stat.loss = st.loss;
-      if (st.prog >= 1) st.done = true;                           // 完成度满了就算解完（不依赖各个谜题自己记没记）
+      if (st.prog >= 1) { if (st.finishT == null) st.finishT = R.t; st.done = true; }      // 完成度满了就算解完，记下用时（越短奖励越高）
       if (!st.done) all = false;
     }
     if (all && R.doneAt == null) R.doneAt = R.t;
@@ -338,8 +338,9 @@
   P.end = function (S) {
     const R = S.room, k = 1 + 0.6 * R.act;
     R.res = { kind: 'puzzle', variant: R.variant, members: S.heroes.map(h => {
-      const st = h.station, frag = Math.round(CFG.PUZ_FRAG_MAX * st.prog);
-      return { charId: h.charId, prog: st.prog, loss: st.loss, soul: Math.max(0, Math.round(CFG.PUZ_SOUL * k * st.prog) + CFG.PUZ_BASE_SOUL - st.loss), frag, hp: Math.round(h.hp),
+      const st = h.station, tf = st.finishT != null ? 1 + CFG.PUZ_TIME_BONUS * Math.max(0, 1 - st.finishT / R.dur) : 1;      // 用时系数：提前解完按比例加奖励
+      const frag = Math.min(CFG.PUZ_FRAG_MAX, Math.round(CFG.PUZ_FRAG_MAX * st.prog * tf));
+      return { charId: h.charId, prog: st.prog, loss: st.loss, time: st.finishT == null ? null : +st.finishT.toFixed(1), mul: +tf.toFixed(2), soul: Math.max(0, Math.round(CFG.PUZ_SOUL * k * st.prog * tf) + CFG.PUZ_BASE_SOUL - st.loss), frag, hp: Math.round(h.hp),
         tier: frag >= CFG.PUZ_FRAG_TIER2 ? 2 : frag >= CFG.PUZ_FRAG_TIER1 ? 1 : 0 };
     }) };
     R.over = true;

@@ -338,16 +338,14 @@
     if (sp.list) return;
     let title = '', sub = '', col = '#ffcf73';
     if (!R) {
-      if (sp.type === 'boss') { title = '首领战'; sub = '援军 ' + wv.i + ' / ' + (sp.addWaves || 3) + ' 波 · 击杀掉钱袋'; }
-      else { title = '第 ' + Math.max(1, wv.i) + ' / ' + sp.waves + ' 波'; sub = '击杀掉钱袋 · 全部刷完后逃生门开启'; }
-    } else if (R.phase === 'countdown') { title = '深渊阴影 ' + Math.ceil(R.t) + ' 秒后降临'; sub = '抓紧捡钱袋'; col = '#ff6b7c'; }
-    else if (!R.portal) { title = '阴影正在收紧 · 第 ' + wv.i + ' 波'; sub = '击杀首领，逃生门才会开启 · 圈外每秒掉 10% 生命'; col = '#ff6b7c'; }
-    else { title = '逃生门已开启 · 第 ' + wv.i + ' 波'; sub = '所有存活队员进门，这一关就结束 · 圈外每秒掉 10% 生命'; col = '#8feaff'; }
+      title = sp.type === 'boss' ? '首领战' : '第 ' + Math.max(1, wv.i) + ' / ' + sp.waves + ' 波';
+    } else if (R.phase === 'countdown') { title = '深渊阴影 ' + Math.ceil(R.t) + ' 秒后降临'; col = '#ff6b7c'; }
+    else if (!R.portal) { title = '阴影收紧中 · 第 ' + wv.i + ' 波'; col = '#ff6b7c'; }
+    else { title = '逃生门已开启 · 第 ' + wv.i + ' 波'; col = '#8feaff'; }
     ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.font = `900 ${(20 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(title, W / 2 + 1, 111);
     ctx.fillStyle = col; ctx.fillText(title, W / 2, 110);
-    ctx.font = `700 ${(12 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(sub, W / 2 + 1, 139);
-    ctx.fillStyle = '#efe9dc'; ctx.fillText(sub, W / 2, 138);
+    if (sub) { ctx.font = `700 ${(12 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(sub, W / 2 + 1, 139); ctx.fillStyle = '#efe9dc'; ctx.fillText(sub, W / 2, 138); }
     if (R && R.phase !== 'countdown') {
       const q = V.project(R.cx, 2.6, R.cd);
       if (q.ok) { ctx.textBaseline = 'bottom'; ctx.font = `900 ${(14 * px).toFixed(1)}px ${FONT}`; const t = R.portal ? '逃生门' : '封印中'; ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillText(t, q.x + 1, q.y + 1); ctx.fillStyle = R.portal ? '#8feaff' : '#b0b0c0'; ctx.fillText(t, q.x, q.y); }
@@ -369,11 +367,13 @@
   function drawRoom(S) {
     const R = S.room, now = performance.now() / 1000;
     let title = '', sub = '';
-    if (R.kind === 'dummy') { title = '木桩试炼'; sub = '剩余 ' + Math.max(0, Math.ceil(R.dur - R.t)) + ' 秒 · 打木桩掉金币和碎片，别打小可爱'; }
-    else if (R.kind === 'npc') { title = '奇遇'; sub = '走到对方身边，按空格交谈'; }
-    else if (R.kind === 'trap') { title = '陷阱躲避 · ' + G.TRAPS[R.variant].name; sub = '剩余 ' + Math.max(0, Math.ceil(R.dur - R.t)) + ' 秒 · 活到最后奖励越高，碰到机关掉血又掉钱'; }
+    if (R.kind === 'dummy') { title = '木桩试炼'; sub = '剩余 ' + Math.max(0, Math.ceil(R.dur - R.t)) + ' 秒'; }
+    else if (R.kind === 'npc') { title = '奇遇'; sub = ''; }
+    else if (R.kind === 'trap') { title = '陷阱躲避 · ' + G.TRAPS[R.variant].name; sub = '剩余 ' + Math.max(0, Math.ceil(R.dur - R.t)) + ' 秒'; }
     else if (R.kind === 'puzzle') { title = '解密 · ' + G.PUZZLES[R.variant].name; sub = '剩余 ' + Math.max(0, Math.ceil(R.dur - R.t)) + ' 秒 · ' + G.PUZZLES[R.variant].hint; }
-    else { title = '安全屋' + (R.enc && G.SAFE_NAMES[R.enc] ? ' · ' + G.SAFE_NAMES[R.enc] : ''); sub = '按 B 打开货架 · 走到奇遇对象旁按空格 · 走到出口离开'; }
+    else if (R.kind === 'chest') { title = '宝箱'; sub = ''; }
+    else if (R.kind === 'rest') { title = '休整'; sub = ''; }
+    else { title = '安全屋' + (R.enc && G.SAFE_NAMES[R.enc] ? ' · ' + G.SAFE_NAMES[R.enc] : ''); sub = ''; }
     ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.font = `900 ${(24 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(title, W / 2 + 1, 31);
     ctx.fillStyle = '#ffcf73'; ctx.fillText(title, W / 2, 30);
@@ -397,6 +397,18 @@
     for (const l of labs) {
       ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(l.txt, l.x + 1, l.y + 1);
       ctx.fillStyle = l.col; ctx.fillText(l.txt, l.x, l.y);
+    }
+    for (const q of R.props) {                          // 传送门：门上方写下一间房的图标和名字
+      if (q.type !== 'portal') continue;
+      const nd = q.nodeId && G.ROOM[q.nodeType], label = nd ? nd.icon + '  ' + nd.name : '安全屋';
+      const hit = R.chosen === q, pj = V.project(q.x, 3.5, q.d);
+      if (!pj.ok) continue;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.font = `900 ${(15 * px).toFixed(1)}px ${FONT}`;
+      ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillText(label, pj.x + 1, pj.y + 1);
+      ctx.fillStyle = hit ? '#ffcf73' : '#8feaff'; ctx.fillText(label, pj.x, pj.y);
+      const pk = q.peeking && G.SAFE_NAMES[q.peeking];
+      if (pk) { ctx.font = `700 ${(11 * px).toFixed(1)}px ${FONT}`; ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillText('之后：' + pk, pj.x + 1, pj.y + 16 * px + 1); ctx.fillStyle = '#c9b6ff'; ctx.fillText('之后：' + pk, pj.x, pj.y + 16 * px); }
     }
     const pp = R.kind === 'puzzle' ? G.PUZZLES.prompt(S) : null;
     if (pp) {                                           // 解密：队长身边有能按空格操作的东西

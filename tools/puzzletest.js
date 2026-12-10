@@ -44,7 +44,7 @@ console.log('三、完成度是分阶段量化的');
   st.blocks.forEach(b => { b.i = b.ti; b.j = b.tj; });
   play(S, 1.2, false);
   const m = S.room.res.members[0], soul0 = run.soul, offers = G.roomApply(run, S);
-  ok('完成度 100% → 8 片碎片、精英三选一、100 符石 + 保底', m.frag === 8 && m.tier === 2 && m.soul === CFG.PUZ_SOUL + CFG.PUZ_BASE_SOUL && offers.length === 1 && offers[0].type === 'item' && run.soul === soul0 + m.soul, `符石 ${m.soul}，碎片 ${m.frag}`);
+  ok('完成度 100% → 8 片碎片、精英三选一，用时越短奖励系数越高', m.frag === 8 && m.tier === 2 && m.mul > 1 && m.mul <= 1 + CFG.PUZ_TIME_BONUS && m.soul === Math.round(CFG.PUZ_SOUL * m.mul) + CFG.PUZ_BASE_SOUL - m.loss && offers.length === 1 && offers[0].type === 'item' && run.soul === soul0 + m.soul, `用到 ${m.time} 秒 → 系数 ×${m.mul}，符石 ${m.soul}，碎片 ${m.frag}`);
   const z = room('pairs', 62); z.st.cards.slice(0, 6).forEach(c => { c.ok = 1; });
   play(z.S, 46, false);                                             // 没解完：到 45 秒才结算
   const mz = z.S.room.res.members[0];

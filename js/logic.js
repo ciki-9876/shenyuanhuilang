@@ -21,7 +21,7 @@
       energy: 0, sp: CFG.SP_MAX, spT: 0, charge: 0, charging: false, denied: false, fireT: 0, shotN: 0, twinLock: false, reviveUsed: false, shield: 0, cdHasteT: 0, hasteT: 0, rmbBuffT: 0,
       atkBuff: 0, atkBuffT: 0, critBuff: 0, critBuffT: 0, elBuff: 0, elBuffT: 0, afterUlt: 0, afterUltT: 0, vuln: 0, vulnT: 0, slow: 0, slowT: 0, guard: 0, guardT: 0,
       cd: { q: 0, w: 0, e: 0 }, cdMax: { q: 1, w: 1, e: 1 }, skills: Object.assign({ lmb: 1, rmb: 1, q: 0, w: 0, e: 0 }, mem.skills),
-      lmbHits: 0, queue: [], fields: [], castK: null, pdots: [], bagSoul: 0, escaped: false,
+      lmbHits: 0, queue: [], fields: [], castK: null, statKey: null, bstat: { dmg: {}, heal: {}, cc: {} }, pdots: [], bagSoul: 0, escaped: false,
       qT: 0, qHealOnHit: 0, qDot: 0, spinT: 0, spinTick: 0, spinK: null, dashT: 0, dashHaste: 0, blinkCritT: 0, wardT: 0, wardDmg: 0, flurry: null, dsN: 0, shieldSrc: null, mvx: 0, mvd: 0,
       inp: { aim: null, move: { x: 0, d: 0 }, fire: false, alt: false, skills: [], ult: false, hold: {}, release: [] },
       ai: null,
@@ -87,12 +87,12 @@
     S.fx.push({ type: 'hurt', amount: amt, hero: h.id, self: true });
   }
   function gainEnergy(p, n) { p.energy = Math.min(p.st.energyMax, p.energy + n * p.st.err); }
-  function heal(S, p, pct) {
+  function heal(S, p, pct, key) {
     const m = p.st.m;
     pct *= (1 + m.heal) * (1 - Math.min(0.9, m.healDown || 0));    // 治疗量加成；异变：治疗效果降低
     const before = p.hp, amt = Math.round(p.maxHp * pct);
     p.hp = Math.min(p.maxHp, before + amt);
-    if (p.hp > before) S.fx.push({ type: 'heal', amount: p.hp - before, hero: p.id });
+    if (p.hp > before) { S.fx.push({ type: 'heal', amount: p.hp - before, hero: p.id }); const bk = key || p.statKey || 'other'; p.bstat.heal[bk] = (p.bstat.heal[bk] || 0) + (p.hp - before); }
     if (m.healOverflow > 0 && amt > p.maxHp - before) grantShield(S, p, (amt - (p.maxHp - before)) * m.healOverflow, p);      // 溢流：溢出量变护盾
   }
   /** 给某人加护盾。src 是谁给的（护盾破裂时的效果算在给的人头上）。 */
@@ -212,8 +212,10 @@
   function shearStacks(e) { const d = e.dots.find(x => x.type === 'shear'); return d ? d.stacks : 0; }
   function apply(S, h, e, amount, o) {
     e.hp -= amount; e.flash = 1; S.dealt += amount;
+    const bk = o.src === 'basic' ? 'lmb' : (o.key || h.statKey || 'other');
+    h.bstat.dmg[bk] = (h.bstat.dmg[bk] || 0) + amount;
     // 粒子从身体中心炸开，数字锚在头顶上方（headLift 交给画面层）
-    S.fx.push({ type: 'hit', id: e.id, amount, crit: o.crit, el: o.el, kind: o.kind, heavy: o.heavy, stop: o.crit ? o.stop : 0, src: o.src, sfx: o.sfx, x: e.x, y: e.y + e.h * 0.6, d: e.d, headLift: e.h * 0.4 + 0.25 });
+    S.fx.push({ type: 'hit', id: e.id, hero: h.id, amount, crit: o.crit, el: o.el, kind: o.kind, heavy: o.heavy, stop: o.crit ? o.stop : 0, src: o.src, sfx: o.sfx, x: e.x, y: e.y + e.h * 0.6, d: e.d, headLift: e.h * 0.4 + 0.25 });
     if (e.hp <= 0) kill(S, h, e, o.el, o.chain);
   }
   /** 结算一次攻击。o: { mult, el, kind, heavy, tough, stop, boost, vuln, canCrit, forceCrit, critAdd, critDmgAdd, chain } */
@@ -309,6 +311,8 @@
     const d = dur * (1 + h.st.m.freezeDur) * (e.tier === 'boss' ? CFG.BOSS_CC : 1);
     if (d > e.stun) { e.stun = d; e.stunMax = d; e.frozen = type === 'freeze'; }
     e.wind = 0;
+    const bk = h.statKey || 'other';
+    h.bstat.cc[bk] = (h.bstat.cc[bk] || 0) + 1; h.bstat.ccT = h.bstat.ccT || {}; h.bstat.ccT[bk] = (h.bstat.ccT[bk] || 0) + d;
   }
   /** 击退：沿「远离施放者」的方向推开（击退抗性高的怪推不动）。 */
   function knock(S, h, e, amt) {
@@ -431,6 +435,7 @@
   /** 重击：消耗 1 技力，蓄力越久越长、越宽、越痛；蓄满可触发魂印 / 强化的额外效果。 */
   function fireSkill(S, h, dir, c, aim) {
     const p = h, C = G.CHARS[h.charId], m = p.st.m, K = C.skill, el = h.el;
+    h.statKey = 'rmb';
     S.shots++;
     selfHurt(S, h, (m.rmbHpCost || 0) + (m.castHpCost || 0));
     const full = c >= 1, thunder = full ? Math.round(m.rmbThunder) : 0;
@@ -584,7 +589,8 @@
       if (p.cd[k] > 0 && !free) { if (p.isLeader) S.fx.push({ type: 'deny', k }); return; }
       if (K.fx === 'chain' && !A.list.length) { if (p.isLeader) S.fx.push({ type: 'deny', k }); return; }      // 连锁闪电需要至少一个目标
     }
-    const el = h.el;
+    const el = h.el, stat0 = h.statKey;
+    h.statKey = k;
     let n = 0;
     if (isUlt) {
       if (!free) p.energy = 0;
@@ -767,7 +773,7 @@
         break;
       }
     }
-    h.castK = null;
+    h.castK = null; h.statKey = stat0;
     S.fx.push({ type: 'skill', hero: h.id, k, fx: K.fx, el, n, isUlt, x: sh.px, d: sh.pd, tx: sh.x, td: sh.d, r: sh.r, range: sh.range, half: sh.half, dx: sh.dx, dd: sh.dd });
     // 双生（遗物 / 通用圣物）：法术额外施放一次；奥义的双生是不耗能量再放一次
     if (!isUlt && !again && (m.castDoubleAll > 0 || S.rnd() < m[k + 'Twin'] + m.castDouble)) p.queue.push({ t: S.t + 0.2, k, again: true });      // 异变·双生魔核：必定再放一次
@@ -1524,7 +1530,8 @@
     if (inp.release) for (const k of inp.release) { if (k === 'r' || p.skills[k] > 0) cast(S, p, k, dir, tp); }
     if (p.isLeader) {
       const hk = inp.hold ? Object.keys(inp.hold).find(k => inp.hold[k]) : null;
-      const shape = p.charging ? skillShape(S, p, dir, p.charge, tp) : (hk && (hk === 'r' || p.skills[hk] > 0) ? areaOf(S, p, hk, dir, tp).sh : null);
+      const ready = hk && (hk === 'r' ? p.energy >= p.st.energyMax : p.skills[hk] > 0);      // R 能量不够：不显示指示器
+      const shape = p.charging ? skillShape(S, p, dir, p.charge, tp) : (ready ? areaOf(S, p, hk, dir, tp).sh : null);
       S.aimShape = shape;                                         // 指示器几何（画面层画地面范围用）
       S.preview = shape ? shape.hits : null;                      // 被覆盖的敌人（画面层高亮用）
       S.aimKey = shape ? (p.charging ? 'rmb' : hk) : null;        // 正在预览哪个技能（界面用来点亮图标）

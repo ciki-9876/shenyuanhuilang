@@ -45,11 +45,21 @@ body.playing #scene { cursor: none; }
 .hud-tr .v { font-size: 22px; font-weight: 900; }
 
 .hud-bc { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 10px; }
-.slot { position: relative; width: 60px; height: 60px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--panel); display: grid; place-items: center; overflow: hidden; color: #6d6680; }
-.slot svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin-top: 4px; }
-.slot b { position: absolute; left: 6px; top: 4px; font-size: 11px; color: var(--muted); }
-.slot em { position: absolute; right: 0; left: 0; bottom: 3px; text-align: center; font-style: normal; font-size: 10px; color: var(--muted); }
-.slot s { position: absolute; left: 50%; top: 2px; transform: translateX(-50%); font-size: 11px; font-weight: 800; color: var(--gold); text-decoration: none; }
+.slot { position: relative; width: 66px; height: 66px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--panel); display: grid; place-items: center; overflow: hidden; color: #8b84a0; }
+.slot svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin-top: 2px; }
+.slot b.key { position: absolute; left: 4px; bottom: 15px; padding: 1px 5px; border-radius: 5px; border: 1px solid rgba(255, 207, 115, 0.55); background: rgba(255, 207, 115, 0.14); font-size: 11px; font-weight: 800; color: var(--gold); letter-spacing: 0; }
+.slot u { position: absolute; right: 3px; top: 3px; padding: 1px 5px; border-radius: 6px; background: rgba(0, 0, 0, 0.55); font-size: 10px; font-weight: 800; text-decoration: none; color: var(--gold); }
+.slot em { position: absolute; right: 0; left: 0; bottom: 2px; text-align: center; font-style: normal; font-size: 10px; color: var(--muted); }
+.slot s { position: absolute; left: 50%; top: 3px; transform: translateX(-50%); font-size: 11px; font-weight: 800; color: #8feaff; text-decoration: none; }
+.slot.on { border-color: var(--gold); box-shadow: 0 0 10px rgba(255, 207, 115, 0.35); }
+.tip { display: inline-grid; place-items: center; width: 17px; height: 17px; margin-left: 6px; border-radius: 50%; border: 1px solid var(--line-strong); color: var(--muted); font-size: 11px; font-weight: 800; cursor: help; vertical-align: middle; }
+.skill-card .relic-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.skill-card .relic-row .ico { position: relative; width: 22px; height: 22px; }
+.skill-card .relic-row .ico svg { width: 22px; height: 22px; }
+.skill-card .relic-row .ico s { position: absolute; right: -2px; bottom: -4px; font-size: 9px; font-weight: 800; color: var(--gold); text-decoration: none; }
+.meta-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 10px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.meta-row span { color: var(--muted); white-space: nowrap; }
+.meta-row.off { opacity: 0.42; }
 .slot .cd { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(0, 0, 0, 0.6); }
 .slot .cdt { position: absolute; inset: 0; display: grid; place-items: center; font-size: 18px; font-weight: 900; text-shadow: 0 1px 3px #000; }
 .slot.ready { color: var(--arcane); border-color: rgba(143, 216, 255, 0.5); }
@@ -204,6 +214,11 @@ h3 { font-size: 13px; color: var(--gold); letter-spacing: 0.2em; margin: 14px 0 
 .legend i { font-style: normal; margin-right: 5px; color: var(--text); }
 
 .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 12px 0; }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin: 12px 0; }
+.shelf .card { padding: 10px 12px; }
+.shelf .card-top { gap: 8px; }
+.shelf .card b { font-size: 15px; }
+.shelf .card p { font-size: 12px; min-height: 0; }
 .card { font: inherit; text-align: left; color: var(--text); background: rgba(0, 0, 0, 0.3); border: 1px solid; border-top-width: 4px; border-radius: 12px; padding: 14px 16px; cursor: pointer; display: grid; gap: 6px; align-content: start; }
 .card:hover { background: rgba(164, 107, 255, 0.16); }
 .card .rar { font-size: 11px; letter-spacing: 0.2em; color: var(--muted); }
@@ -272,7 +287,6 @@ h3 { font-size: 13px; color: var(--gold); letter-spacing: 0.2em; margin: 14px 0 
 .skill-card td:first-child { color: var(--muted); width: 76px; }
 .skill-card ul { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.7; color: #d8d0e2; }
 .skill-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
-.slot u { position: absolute; right: 5px; top: 3px; font-size: 9px; text-decoration: none; color: var(--gold); }
 .slot.locked { color: #5a5468; border-style: dashed; }
 .slot.locked svg { opacity: 0.22; }
 .slot.locked u { color: #777; }

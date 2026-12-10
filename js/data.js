@@ -38,7 +38,16 @@
     ITEM_STACK_MAX: 2,                 // 同一件遗物最多叠几层（数值叠加）
     PITY_ROOMS: 2,                     // 连续几间房没拿到强化道具，下一次进安全屋时商人白送一件
     REST_SOUL: 150,                    // 休整时冥想：每人捡到多少符石（第十一版起冥想不再直接给遗物，道具统一在安全屋买）
-    SHOP: { base: 640, step: 0.3, perPiece: 0.02, actMul: 1.1, potion: 60, reroll: 60 },      // reroll：刷新一次货架的价钱（同一间安全屋里每刷一次涨 50%）      // 常规商人定价：第 1/2/3 件是 base × (1 + step × 序号)；这个队员每多 1 件道具再涨 perPiece；每深入一幕 ×actMul
+    // 安全屋的货架（所有人共享一份，买一件少一件）：强化道具至少 SHOP.count[0] 件、其中至少 univMin 件通用
+    SHOP: {
+      price: [[20, 30], [150, 250], [500, 800], [1500, 2500], [4000, 6000]],      // 普通 / 稀有 / 史诗 / 传说 / 神话 的价格区间
+      actMul: 1.3, perPiece: 0.06,     // 每深入一幕 ×1.3；这个队员每多 1 件道具再涨 6%
+      count: [5, 8], univMin: 2,        // 强化道具的件数区间 / 至少几件通用
+      heal: [60, 140],                  // 生命恢复的价格区间（回复 35% 生命）
+      gold: [120, 200], jade: [140, 220], exp: [100, 160], expChance: 0.35,      // 局外货币：花符石换金币 / 魂石 / 经验
+      gear: [[120, 180], [400, 600], [1200, 1800], [3000, 4200]],      // 局外装备：按品质
+      healChance: 0.6, goldChance: 0.5, jadeChance: 0.35, gearChance: 0.4, reroll: 60,
+    },      // 常规商人定价：第 1/2/3 件是 base × (1 + step × 序号)；这个队员每多 1 件道具再涨 perPiece；每深入一幕 ×actMul
     TEAM_AI_SKILL: 0.75,            // AI 队友的操作水平（1 = 百发百中，0.5 = 普通玩家）
     TEAM_COUNT: 0.6,                // 队伍每多一个人，普通房间的怪物数量增加多少（按单人数量算）
     TEAM_HP: 0.5,                   // 队伍每多一个人，普通怪的生命增加多少
@@ -88,18 +97,19 @@
     TRAP_DMG: { pendulum: 0.12, belt: 0.12, spinner: 0.08, boulder: 0.16, laser: 0.14 },      // 各种机关一下打掉多少生命上限
     // 解密（js/puzzles.js）：45 秒内尽量解，每人按自己的完成度结算
     PUZ_TIME: 45, PUZ_SOUL: 100, PUZ_BASE_SOUL: 20, PUZ_FRAG_MAX: 8, PUZ_FRAG_TIER1: 4, PUZ_FRAG_TIER2: 8,      // 满完成度 100 符石 + 8 片碎片；4 片普通三选一，8 片（解完）精英三选一
+    PUZ_TIME_BONUS: 0.5,           // 解密：每提前 1% 的时间解完，奖励多 0.5%（0 秒解完 = 1.5 倍）
     PUZ_PEN: { runes: 5, sokoban: 5, pairs: 3, mirror: 2, lamps: 4 },      // 各种失误扣多少符石
     MOB_HP: 0.15, MOB_ATK: 0.55,    // 小怪生命 / 攻击倍率（数量是旧版的 5 倍以上：单只必须很脆、打人也不疼，否则一百只围上来谁都得死）
     ELITE_HP: 1.0, ELITE_ATK: 0.9, ELITE_SC: 1.25,       // 高强度变体被当成精英时的生命 / 攻击 / 体型加成
     ELITE_BASE_HP: 0.6,             // 石像巨像这类「天生精英」的生命倍率（房间里精英多了，单只不能像以前那么厚）
     WAVES: 5, WAVE_INTERVAL: 0.3, WAVE_MAX_T: 12, WAVE_REMAIN: 0.3,      // 每间房最多几波；波内刷怪间隔；上一波刷完最多等多久；上一波剩多少就刷下一波
-    RING_COUNT: 10,                 // 所有波次刷完后的倒计时（秒）
+    RING_COUNT: 3,                  // 所有波次刷完后的倒计时（秒）
     RING_TIME: 40, RING_TIME_BOSS: 140, RING_END: 3.5, RING_END_BOSS: 8,     // 缩圈时长 / 最终半径（首领房更慢、收得更小）
     RING_DPS: 0.10, RING_TICK: 0.5, // 深渊阴影：每秒掉 10% 生命上限，每 0.5 秒结算一次
     BOSS_HP: [1.3, 0.8, 0.8],       // 三幕首领的生命倍率（首领房是限时缩圈的攻防战：第一幕太脆、还没缩圈就倒了，所以加厚一点）
     BOSS_MOD_GAP: 1.25,            // 首领模组的间隔倍率（>1 = 放得慢一点）
     PORTAL_R: 1.6,                  // 逃生门半径：所有存活队员都站进来，这一关就结束
-    BAG: { mob: [1, 2, 3], elite: [8, 12, 20], boss: [60, 100, 160], chance: 0.45, pick: 1.5, leaderFirst: 6 },      // 钱袋：三幕里每只怪掉的符石 / 小怪掉落概率 / 拾取半径 / 队长离钱袋这么近时队友不捡（留给队长）
+    BAG: { mob: [1, 2, 6], elite: [5, 15, 45], boss: [70, 240, 620], chance: 0.45, pick: 1.5, leaderFirst: 6 },      // 钱袋：第一幕只够买普通档，第二幕几百，第三幕上千      // 钱袋：三幕里每只怪掉的符石 / 小怪掉落概率 / 拾取半径 / 队长离钱袋这么近时队友不捡（留给队长）
     TEAM_ROOM: 0.2,                // 队伍每多一个人，战斗房的怪物数量增加多少（按单人数量算，最多 100 只）
     ROOM: {
       battle: { base: 20, perLayer: 2.5, perAct: 10, max: 100, maxElites: 10, interval: 0.3, cap: 50 },
@@ -420,6 +430,12 @@
       ['r', 'sanctum', '圣域', 0.06, v => '极寒圣域的全队回复量提高 ' + pct(v) + ' 个百分点', (m, v) => { m.sanctumHeal += v; }],
     ],
   };
+  // 多词条遗物用的组合和打折（见 G.itemsFor 末尾）：
+  // 单条 100%，两条各 50%（合计 100%），三条各 34%（合计 102%）：总强度和单条持平，只是拆成了多条
+  G.ITEM_MULT = { 1: 1, 2: 0.5, 3: 0.34 };
+  G.ITEM_COMBOS = [['dmg', 'count'], ['dmg', 'cd'], ['cd', 'energy'], ['range', 'fx'], ['tough', 'dmg'], ['elite', 'dmg'], ['twin', 'count'], ['kill', 'energy'],
+    ['dmg', 'cd', 'count'], ['dmg', 'tough', 'elite'], ['cd', 'range', 'fx'], ['twin', 'count', 'energy']];
+  G.UNI_COMBOS = [['u_skill', 'u_cd'], ['u_lmb', 'u_rmb'], ['u_ult', 'u_ultE'], ['u_dot', 'u_break'], ['u_skill', 'u_cd', 'u_ult']];
   /** 某个角色能拿到的全部遗物：轻击 / 重击 / 3 个法术 / 奥义共 6 个技能 × 10 种 + 该角色专属的 4 种 + 10 种通用。desc(rar) / apply(m, rar) 按品质给数值。 */
   G.itemsFor = function (charId) {
     const C = CHARS[charId], pace = C.basic.pace || 1, out = [];
@@ -433,6 +449,24 @@
       }
     }
     for (const U of UNI) out.push({ id: U.id, slot: null, name: U.name, desc: rar => U.f(U.b * G.ITEM_TIERS[rar].v), apply: (m, rar) => U.a(m, U.b * G.ITEM_TIERS[rar].v) });
+    // 多词条遗物：同一条词条从 1 条变 2–3 条时，每条按 MULT 打折，总强度略高于同品质的单条。
+    // 这样高品质可以是「少词条高数值」，也可以是「多词条低数值」，两条路线都成立。
+    const A = k => ARCH.find(x => x.k === k), U2 = id => UNI.find(x => x.id === id);
+    for (const slot of ['lmb', 'rmb', 'q', 'w', 'e', 'r']) {
+      const K = G.skillOf(charId, slot);
+      for (const keys of G.ITEM_COMBOS) {
+        const mult = G.ITEM_MULT[keys.length];
+        out.push({ id: charId + '_' + slot + '_' + keys.join('+'), slot, name: K.name + '·' + keys.map(k => A(k).n).join('＋'),
+          desc: rar => keys.map(k => A(k).f(A(k).b * G.ITEM_TIERS[rar].v * mult, slot, pace)).join('；'),
+          apply: (m, rar) => { for (const k of keys) A(k).a(m, slot, A(k).b * G.ITEM_TIERS[rar].v * mult, pace); } });
+      }
+    }
+    for (const keys of G.UNI_COMBOS) {
+      const mult = G.ITEM_MULT[keys.length];
+      out.push({ id: keys.join('+'), slot: null, name: keys.map(k => U2(k).name).join('＋'),
+        desc: rar => keys.map(k => U2(k).f(U2(k).b * G.ITEM_TIERS[rar].v * mult)).join('；'),
+        apply: (m, rar) => { for (const k of keys) U2(k).a(m, U2(k).b * G.ITEM_TIERS[rar].v * mult); } });
+    }
     return out;
   };
   // 内部槽位 id 仍是 q / w / e（大量修正键按它命名）；显示名用「法术一 / 二 / 三」，实际按键以存档里该角色的键位为准

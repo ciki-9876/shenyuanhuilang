@@ -64,41 +64,46 @@ const newLog = () => ({
   })),
 });
 
-/** 安全屋（每个房间之后都进）：保底先领；常规商人买得起的都买（先买最想要的）；遇到奇遇 NPC 就按第一个选项处理。 */
+/** 安全屋（每个房间之后都进）：保底先领；共享货架上有钱就买（先买最想要的，买一件少一件）；遇到奇遇 NPC 就按第一个选项处理。 */
 function safeHouse(run, save, log, led) {
   const sh = G.Run.safeHouse(run), mems = G.Run.members(run);
-  log.safe++;
+  log.safe = (log.safe || 0) + 1;
   for (const id of sh.gifts) { const m = mems.find(x => x.charId === id); log.gifts[id] = (log.gifts[id] || 0) + 1; if (pickItemFor(run, save, m, 1)) led.got(m, 'pity'); }
-  for (const st of sh.stalls) for (const m of mems) {
-    let stock = G.Run.stallStock(run, st, m);
-    if (stock.type === 'regular') {
-      // 买得起的里面没有主技能 / 第二技能的遗物：刷新一次（每间安全屋每个队员最多一次）
-      if (!st.rerolls && m.soul >= stock.reroll + Math.min.apply(null, stock.offers.map(o => o.price)) && !stock.offers.some(o => m.soul >= o.price && G.Run.itemScore(m, o.item, o.rar) >= 6)) {      // 刷新完还买得起最便宜的那件才刷
-        m.soul -= stock.reroll; st.rerolls = 1; led.spend(m, 'reroll', stock.reroll); stock = G.Run.stallStock(run, st, m); log.rerolls = (log.rerolls || 0) + 1;
+  const shelf = G.Run.shelf(run);
+  const st = sh.stalls.find(x => x.type === 'regular');
+  for (const m of mems) {
+    // 货架是共享的：每个队员轮流挑自己买得起、最想要的
+    for (;;) {
+      let best = -1, bs = -1;
+      for (let i = 0; i < shelf.length; i++) {
+        const e = shelf[i]; if (e.kind !== 'item' || m.soul < e.price) continue;
+        const it = G.Run.shelfItem(run, e, m.charId); if (!it) continue;
+        const s = want(m, it, e.rar); if (s >= 6 && s > bs) { bs = s; best = i; }      // 只买主技能 / 第二技能上的（通用也买）
       }
-      if (m.hp / m.hpMax < 0.6 && m.soul >= stock.potion.price) { m.soul -= stock.potion.price; G.Run.heal(run, stock.potion.heal, m); led.spend(m, 'potion', stock.potion.price); }
-      for (;;) {
-        let best = null, bs = -1;
-        for (const o of stock.offers) if (m.soul >= o.price) { const s = want(m, o.item, o.rar); if (s > bs) { bs = s; best = o; } }
-        if (!best) break;
-        m.soul -= best.price; G.Run.takeItem(run, best.key, save, m); stock.offers.splice(stock.offers.indexOf(best), 1);
-        led.spend(m, 'shop', best.price); led.got(m, 'shop');
-      }
-    } else if (stock.type === 'black') {
-      // 黑市：只买没有「每次施放掉血 / 每间房掉血」这类代价的（机器人不会拿命换伤害）
+      if (best < 0) break;
+      const e = shelf[best], txt = G.Run.buyShelf(run, shelf, best, m, save);
+      if (!txt) break;
+      led.spend(m, 'shop', e.price); led.got(m, 'shop');
+    }
+    // 恢复 / 货币：血少优先买回复
+    for (let i = shelf.length - 1; i >= 0; i--) {
+      const e = shelf[i]; if (m.soul < e.price) continue;
+      if (e.kind !== 'heal' && e.kind !== 'gold' && e.kind !== 'jade' && e.kind !== 'gear') continue;
+      if (e.kind === 'heal' && m.hp / m.hpMax > 0.6) continue;
+      const txt = G.Run.buyShelf(run, shelf, i, m, save); if (!txt) continue;
+      led.spend(m, e.kind === 'heal' ? 'potion' : 'shop', e.price);
+    }
+  }
+  if (sh.npc === 'black') {                                   // 黑市：只买没有掉血代价的
+    for (const m of mems) {
+      const stock = G.Run.stallStock(run, { type: 'black' }, m);
       const ri = stock.relics.findIndex(r => !costsHp(r));
       if (ri >= 0 && m.soul >= stock.relicPrices[ri]) { m.soul -= stock.relicPrices[ri]; G.Run.takeRelic(run, stock.relics[ri].id, save, m); led.spend(m, 'black', stock.relicPrices[ri]); led.got(m, 'black'); }
-      for (;;) {
-        let best = null, bs = -1;
-        for (const o of stock.items) if (m.soul >= stock.prices[stock.items.indexOf(o)] && !costsHp(o.item, o.rar)) { const s = want(m, o.item, o.rar); if (s > bs) { bs = s; best = o; } }
-        if (!best) break;
-        const price = stock.prices[stock.items.indexOf(best)];
-        m.soul -= price; G.Run.takeItem(run, best.key, save, m); stock.items.splice(stock.items.indexOf(best), 1);
-        led.spend(m, 'black', price); led.got(m, 'black');
-      }
-      log.black++;
-    } else { if (pickItemFor(run, save, m, 1)) led.got(m, 'fortune'); log.fortune++; }
+      for (let i = 0; i < stock.items.length; i++) if (m.soul >= stock.prices[i] && !costsHp(stock.items[i].item, stock.items[i].rar)) { m.soul -= stock.prices[i]; G.Run.takeItem(run, stock.items[i].key, save, m); led.spend(m, 'black', stock.prices[i]); led.got(m, 'black'); break; }
+    }
+    log.black = (log.black || 0) + 1;
   }
+  if (sh.npc === 'fortune') { const m = mems[0]; if (pickItemFor(run, save, m, 1)) led.got(m, 'fortune'); log.fortune = (log.fortune || 0) + 1; }
   if (sh.npc && sh.npc !== 'black' && sh.npc !== 'fortune') {
     const ev = G.EVENTS.find(e => e.id === sh.npc), s0 = run.soul, res = G.Run.event(run, ev, ev.options[0].id, save);
     led.earn(run, 'npc', run.soul - s0);
@@ -106,7 +111,6 @@ function safeHouse(run, save, log, led) {
     log.npc++;
   }
 }
-
 function playRun(save, seed, skill, onSec) {
   const run = G.Run.create(save, save.active, seed), log = newLog();
   const L = () => log.act[Math.min(2, run.act)];

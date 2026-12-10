@@ -326,6 +326,218 @@
     const npc = pl.npc, gifts = Run.members(run).filter(m => m.dry >= CFG.PITY_ROOMS).map(m => m.charId);      // 保底：连续 PITY_ROOMS 间房没拿到强化道具的人，商人白送一件
     return { stalls: [{ type: 'regular' }].concat(npc === 'black' || npc === 'fortune' ? [{ type: npc }] : []), npc, gifts };
   };
+  /** 刷新一次货架的价钱：同一间安全屋里每刷一次涨 50%，随幕数涨。 */
+  Run.rerollCost = function (run, stall) { const k = CFG.SHOP; return Math.round(k.reroll * (1 + 0.5 * (stall.rerolls || 0)) * k.actMul ** run.act / 5) * 5; };
+  const ARCH_KEYS = ['dmg', 'cd', 'range', 'tough', 'fx', 'energy', 'twin', 'elite', 'count', 'kill'];
+  const UNIV_KEYS = ['u_skill', 'u_cd', 'u_ultE', 'u_ult', 'u_dot', 'u_break', 'u_stun', 'u_lmb', 'u_rmb', 'u_lv'];
+  /** 一件东西的价钱：按品质分档，再乘「这个队员已有几件道具」和幕数。 */
+  Run.priceOf = function (run, m, rar, range) {
+    const k = CFG.SHOP, r = range || k.price[Math.min(4, rar || 0)], span = Math.max(5, r[1] - r[0]);
+    const v = r[0] + Math.round(span * run.rnd() / 5) * 5, n = m ? m.relics.length + m.items.length : 0;
+    return Math.max(5, Math.round(v * (1 + k.perPiece * n) * k.actMul ** run.act / 5) * 5);
+  };
+  /**
+   * 安全屋的货架：所有角色共享一份，买一件少一件。
+   * 强化道具 count[0]–count[1] 件（至少 univMin 件通用），再按概率出现生命恢复、局外货币、局外装备。
+   * 道具条目只记「槽位 + 原型 + 品质」，买给谁就换成谁的那件（每个角色的技能名不同）。
+   */
+  Run.shelf = function (run) {
+    const k = CFG.SHOP, rnd = run.rnd, slots = ['lmb', 'rmb', 'q', 'w', 'e', 'r'], out = [];
+    const n = k.count[0] + Math.floor(rnd() * (k.count[1] - k.count[0] + 1));
+    for (let i = 0; i < n; i++) {
+      const rar = rnd.weighted([[0, 12], [1, 42], [2, 30], [3, 13], [4, 3]]);
+      const univ = out.filter(e => !e.slot).length, needU = n - i <= k.univMin - univ;      // 剩下几件正好够补通用
+      const roll = rnd(), multi = roll < 0.12 ? 3 : roll < 0.38 ? 2 : 1;                    // 12% 三条词条，26% 两条，其余单条
+      if (needU || (univ < k.univMin && rnd() < 0.4)) {
+        const keys = multi === 1 ? [UNIV_KEYS[Math.floor(rnd() * UNIV_KEYS.length)]] : G.UNI_COMBOS[Math.floor(rnd() * G.UNI_COMBOS.length)].slice(0, multi);
+        out.push({ kind: 'item', univ: keys.join('+'), rar });
+      } else {
+        const keys = multi === 1 ? [ARCH_KEYS[Math.floor(rnd() * ARCH_KEYS.length)]] : G.ITEM_COMBOS.filter(c => c.length === multi)[Math.floor(rnd() * G.ITEM_COMBOS.filter(c => c.length === multi).length)];
+        out.push({ kind: 'item', slot: slots[Math.floor(rnd() * slots.length)], affix: keys.join('+'), rar });
+      }
+    }
+    if (rnd() < k.healChance) out.push({ kind: 'heal', pct: 0.35 });
+    if (rnd() < k.goldChance) out.push({ kind: 'gold', amount: [400, 800, 1600][Math.min(2, run.act)] });
+    if (rnd() < k.jadeChance) out.push({ kind: 'jade', amount: [60, 120, 240][Math.min(2, run.act)] });
+    if (rnd() < k.expChance) out.push({ kind: 'exp', amount: [300, 600, 1200][Math.min(2, run.act)] });
+    if (rnd() < k.gearChance) out.push({ kind: 'gear', rar: 1 + rnd.weighted([[0, 55], [1, 32], [2, 11], [3, 2]]) });
+    for (const e of out) e.price = e.kind === 'item' ? Run.priceOf(run, run, e.rar) : e.kind === 'heal' ? Run.priceOf(run, run, 0, k.heal)
+      : e.kind === 'gear' ? Run.priceOf(run, run, 0, k.gear[Math.min(3, e.rar - 1)]) : Run.priceOf(run, run, 1, k[e.kind]);
+    return out;
+  };
+  /** 货架条目对某个角色的实际道具（每个角色的技能名不同，条目本身只记槽位和原型）。 */
+  Run.shelfItem = function (run, e, charId) {
+    if (e.kind !== 'item') return null;
+    const id = e.slot ? charId + '_' + e.slot + '_' + (e.affix || e.arch) : (e.univ || e.arch);
+    return Run.itemsOf(charId).find(x => x.id === id) || null;
+  };
+  /** 买下货架上的第 i 件（买给 m）：扣钱、从货架拿掉、返回一句话；钱不够或买不了返回空串。 */
+  Run.buyShelf = function (run, shelf, i, m, save) {
+    const e = shelf[i];
+    if (!e || m.soul < e.price) return '';
+    const txt = Run.buy(run, e, m, save);
+    if (!txt) return '';
+    m.soul -= e.price; shelf.splice(i, 1);
+    return txt;
+  };
+  /** 买下货架上的一件（买给 m 这名队员）。返回一句话给界面显示；买不了就返回空串。 */
+  Run.buy = function (run, e, m, save) {
+    if (e.kind === 'item') {
+      const it = Run.shelfItem(run, e, m.charId);
+      if (!it) return '';
+      if (Run.stacks(m, it.id) >= CFG.ITEM_STACK_MAX) return '这个技能上这件已经叠满了';
+      return Run.takeItem(run, it.id + '@' + e.rar, save, m) ? G.CHARS[m.charId].name + ' 得到「' + it.name + '」' : '';
+    }
+    if (e.kind === 'heal') { Run.heal(run, e.pct, m); return G.CHARS[m.charId].name + ' 回复了 ' + Math.round(e.pct * 100) + '% 生命'; }
+    if (e.kind === 'gold') { run.gold += e.amount; return '金币 +' + e.amount; }
+    if (e.kind === 'jade') { run.jade += e.amount; return '魂石 +' + e.amount; }
+    if (e.kind === 'exp') { run.exp += e.amount; return '经验 +' + e.amount; }
+    if (e.kind === 'gear') { run.drops.push(e.rar); const got = Run.bank(run); return '装备：' + (got[0] ? G.RELIC.sets[got[0].set].name : ''); }
+    return '';
+  };
+
+  // ---------------------------------------------------------------- 队友（和模拟里的机器人）怎么自己挑
+  /** 某个队员的技能按「该先投谁」排序：叠得多的优先，其次是有圣物的。 */
+  Run.plan = function (m) {
+    const all = Run.itemsOf(m.charId), n = {}, rel = Run.relicsOf(m.charId).filter(r => m.relics.includes(r.id) && r.slot).map(r => r.slot);
+    for (const k of m.items) { const it = all.find(x => x.id === k.slice(0, k.lastIndexOf('@'))); if (it && it.slot) n[it.slot] = (n[it.slot] || 0) + 1; }
+    return SLOTS.slice().sort((a, b) => (n[b] || 0) - (n[a] || 0) || (rel.includes(b) ? 1 : 0) - (rel.includes(a) ? 1 : 0) || SLOTS.indexOf(a) - SLOTS.indexOf(b));
+  };
+  /** 一件遗物对这个队员的吸引力：主技能 10、第二个技能 6、通用 3、别的技能 1，品质加分。 */
+  Run.itemScore = function (m, it, rar) { const p = Run.plan(m), sl = it.slot; return (sl === p[0] ? 10 : sl === p[1] ? 6 : sl ? 1 : 3) + (rar || 0) * 0.4; };
+  /** 替某个队员从三选一里挑一件遗物并拿走。返回拿到的 { key, item, rar }；没得拿就折成 40 符石，返回 null。 */
+  Run.autoItem = function (run, m, tier, save) {
+    const of = Run.offerItems(run, tier, m);
+    if (!of.length) { m.soul += 40; return null; }
+    let best = of[0], bs = -1;
+    for (const o of of) { const s = Run.itemScore(m, o.item, o.rar); if (s > bs) { bs = s; best = o; } }
+    return Run.takeItem(run, best.key, save, m) ? best : null;
+  };
+  /** 替某个队员挑圣物：开局拿法术的，之后拿通用的、第二个技能的。skipWeak：第三个技能的圣物宁可不要（模拟里的队长用）。 */
+  Run.autoRelic = function (run, m, first, save, skipWeak) {
+    const of = Run.offerRelics(run, first, m);
+    if (!of.length) return null;
+    const skillRelics = Run.relicsOf(m.charId).filter(r => m.relics.includes(r.id) && r.slot).length;
+    let best = null, bs = -1;
+    for (const r of of) { const s = first ? (r.slot === 'q' || r.slot === 'w' || r.slot === 'e' ? 12 : r.slot ? 10 : 1) : !r.slot ? 6 : skillRelics < 2 ? 3 : skipWeak ? 0.5 : 1; if (s > bs) { bs = s; best = r; } }
+    if (bs < 1) return null;
+    return Run.takeRelic(run, best.id, save, m) ? best : null;
+  };
+
+  // ---------------------------------------------------------------- 房间
+  /** 这间房要打什么：敌人等级、数量、精英 / 首领。 */
+  Run.spec = function (run, node) {
+    const A = CFG.ACTS[run.act], R = CFG.ROOM, depth = run.act * MAP_H + node.layer;
+    const level = node.type === 'boss' ? A.bossLv : A.lv[0] + Math.round((A.lv[1] - A.lv[0]) * node.layer / (MAP_H - 1));
+    // 队伍越大怪越多、越硬：普通房间按人数加量加血，精英 / 首领加得更多，攻击也略涨（一个人时都是 1）
+    const n = 1 + (run.mates ? run.mates.length : 0), cs = 1 + CFG.TEAM_ROOM * (n - 1), hs = 1 + CFG.TEAM_BOSS * (n - 1), hn = 1 + CFG.TEAM_HP * (n - 1), as = 1 + CFG.TEAM_ATK * (n - 1);
+    if (node.type === 'boss') return { type: 'boss', level, depth, boss: A.boss, adds: R.boss.adds * n, addsEvery: R.boss.addsEvery, addWaves: R.boss.waves, hpScale: hs * CFG.BOSS_HP[Math.min(2, run.act)], hpScaleN: hn, atkScale: as };
+    // 小怪 + 精英 10:1：小怪随进度涨到 100 只封顶，精英 1–10 只；精英房一半小怪、精英更多
+    let mobs = Math.min(R.battle.max, Math.round((R.battle.base + R.battle.perLayer * node.layer + R.battle.perAct * run.act) * cs));
+    let elites = U.clamp(Math.round(mobs / 10), 1, R.battle.maxElites);
+    if (node.type === 'elite') { elites = Math.min(R.battle.maxElites, Math.round(mobs * R.elite.eliteShare)); mobs = Math.max(10, Math.round(mobs * R.elite.mobShare)); }
+    const waves = U.clamp(Math.round(mobs / 12), 3, CFG.WAVES);
+    return { type: 'battle', level, depth, count: mobs, elites, waves, interval: R.battle.interval, cap: R.battle.cap, mobHp: CFG.MOB_HP, hpScale: hs, hpScaleN: hn, atkScale: as };
+  };
+
+  // ---------------------------------------------------------------- 奖励
+  function rollRarity(rnd, weights) { return 1 + rnd.weighted(weights.map((w, i) => [i, w])); }
+  /** 打完一间房的奖励。soul 是局内货币；gold / exp / jade / relic 是带回局外的。 */
+  Run.reward = function (run, node) {
+    const k = 1 + 0.6 * run.act, R = { soul: 0, gold: 0, exp: 0, jade: 0, tier: 0, relic: -1, heal: 0 };
+    switch (node.type) {
+      case 'battle': R.gold = 160 * k; R.exp = 130 * k; break;                 // 第十一版：战斗房的符石来自钱袋，不再固定发放，也不再必给三选一
+      case 'elite': R.gold = 290 * k; R.exp = 240 * k; R.tier = 1; R.relic = rollRarity(run.rnd, [50, 36, 12, 2]); break;
+      case 'chest': R.soul = 20; R.gold = 100 * k; R.exp = 80 * k; R.tier = 1; break;
+      case 'boss': R.gold = 680 * k; R.exp = 580 * k; R.jade = 80; R.tier = 2; R.relic = rollRarity(run.rnd, [0, 50, 40, 10]); R.heal = 0.25; break;
+    }
+    return R;
+  };
+  /** 把这一间赚到的局外奖励存进存档。 */
+  Run.bank = function (run) {
+    const got = Meta.addRewards({ gold: run.gold, exp: run.exp, jade: run.jade, relics: run.drops });
+    run.total.gold += Math.round(run.gold); run.total.exp += Math.round(run.exp); run.total.jade += Math.round(run.jade); run.total.relics += got.length;
+    run.gold = run.exp = run.jade = 0; run.drops = [];
+    return got;
+  };
+  /** 首领倒下后：进入下一幕，或者通关。 */
+  Run.advance = function (run) {
+    run.bosses++;
+    run.act++;
+    if (run.act >= CFG.ACTS.length) { run.won = true; run.over = true; run.jade += 200; return; }
+    run.cur = null; run.layer = -1;
+  };
+
+  // ---------------------------------------------------------------- 休整、事件
+  Run.heal = function (run, pct, m) { m = m || run; m.hp = Math.min(m.hpMax, m.hp + Math.round(m.hpMax * pct)); };
+  /** 休整：全队回复 40% 生命，或每人冥想捡到 CFG.REST_SOUL 符石。
+   *  第十一版：冥想不再直接给遗物——道具统一在安全屋买，冥想给钱，免得道具来得太密。 */
+  Run.rest = function (run, how) {
+    const mems = Run.members(run);
+    if (how === 'heal') { for (const m of mems) Run.heal(run, 0.4, m); return '全队睡了一觉，回复了 40% 生命。'; }
+    for (const m of mems) m.soul += CFG.REST_SOUL;
+    return '冥想中各有所悟，每人捡到 ' + CFG.REST_SOUL + ' 符石。';
+  };
+  /** 事件：返回 { text, offer? }。offer 为 'legend' 时给史诗以上的三选一，'normal' 给普通三选一。损失生命和获得符石对全队生效。 */
+  Run.event = function (run, ev, opt, save) {
+    const mems = Run.members(run);
+    const lose = pct => { for (const m of mems) m.hp = Math.max(1, m.hp - Math.round(m.hp * pct)); };
+    const heal = pct => { for (const m of mems) Run.heal(run, pct, m); };
+    const gainSoul = n => { for (const m of mems) m.soul += n; };
+    if (opt === 'leave' || opt === 'wait') return { text: '你转身离开了。' };
+    switch (ev.id) {
+      case 'gamble': lose(0.3); gainSoul(40); return { text: '全队各押上了三成气血，牌桌上亮出一堆好东西。', offer: 'legend' };
+      case 'altar': {
+        const payers = mems.filter(m => m.soul >= 60);
+        if (!payers.length) return { text: '符石不够，祭坛没有反应。' };
+        for (const m of payers) m.soul -= 60;
+        heal(0.15);
+        return { text: '祭坛亮了起来，暖流涌过全身。', offer: 'legend' };
+      }
+      case 'lost':
+        if (run.rnd() < 0.5) { heal(0.3); gainSoul(50); return { text: '雾散开了，全队找到一处泉水：回复 30% 生命，每人捡到 50 符石。' }; }
+        lose(0.15); gainSoul(80); return { text: '全队在雾里摔了一跤，各损失 15% 生命，但每人都捡到了 80 符石。' };
+      case 'smith': {
+        const eq = Object.values(save.equip[run.charId] || {}).map(id => Meta.relic(id)).filter(r => r && r.lv < G.RELIC.rar[r.rar].max);
+        gainSoul(60);
+        if (!eq.length) return { text: '铁匠看了看你的装备：「没有能锤的了。」临走前还是塞给每人 60 符石。' };
+        const r = eq[Math.floor(run.rnd() * eq.length)];
+        let n = 0;
+        for (let i = 0; i < 3; i++) if (Meta.upgradeRelic(r.id, true)) n++;
+        return { text: '铁匠三两下把「' + G.RELIC.sets[r.set].name + '」的' + G.RELIC.slots.find(s => s[0] === r.slot)[1] + '强化了 ' + n + ' 级，又给每人 60 符石。' };
+      }
+      case 'traveler': run.jade += 80; return { text: '旅人留下一袋魂石（+80）和一包杂物。', offer: 'normal' };
+      case 'healer': heal(CFG.SAFE_HEAL); return { text: '医师给全队包扎了伤口：回复 ' + Math.round(CFG.SAFE_HEAL * 100) + '% 生命。' };
+    }
+    return { text: '' };
+  };
+
+  // ---------------------------------------------------------------- 安全屋：商人与奇遇
+  /** 安全屋里有什么：常规商人必出；奇遇 NPC 每章固定出现 CFG.SAFE_NPC_PER_ACT 次。
+   *  每次进安全屋按「这一章还差几次 / 还剩几次安全屋」的概率掷骰，章末刚好用完（不会多也不会少）。
+   *  奇遇 NPC：黑市 / 福星是摊位，其余是站着说话的事件 NPC（医师、赌局、祭坛、迷途、铁匠、旅人）。
+   *  还要在进安全屋前调一次 Run.endRoom(run)：保底（gifts）看的就是它记下的「连续几间房没拿到」。 */
+  function safePlan(run, node) {
+    const boss = node.type === 'boss', act = boss ? run.act + 1 : run.act;                 // 首领之后的那间安全屋算下一章的第一次
+    if (act >= CFG.ACTS.length) return { act, s: null, npc: null };
+    const left = MAP_H - 1 - (boss ? -1 : node.layer);          // 这一章还要进几次安全屋（含这一次）：剩下的层 + 首领
+    const s = run.safe && run.safe.act === act ? run.safe : { act, left: CFG.SAFE_NPC_PER_ACT };
+    let npc = null;
+    if (s.left > 0) {
+      let h = 0; for (const ch of node.id) h = (h * 31 + ch.charCodeAt(0)) | 0;
+      const rnd = U.rng(Math.floor(U.hash(run.seed, h) * 4294967296));      // 每间房一个自己的随机源：不占全局随机数，预告和兑现掷出同一件事
+      if (rnd() < s.left / left) npc = rnd.weighted(CFG.SAFE_NPC_MIX);
+    }
+    return { act, s, npc };
+  }
+  /** 只看不改：这间房之后的安全屋会碰上什么奇遇（地图上预告用）。进了这间房之后 Run.safeHouse 兑现的就是它。 */
+  Run.peekSafe = function (run, node) { return node ? safePlan(run, node).npc : null; };
+  Run.safeHouse = function (run) {
+    const node = Run.node(run, run.cur) || { type: 'battle', layer: run.layer, id: run.act + '-' + run.layer + '-x' }, pl = safePlan(run, node);
+    if (pl.s) { run.safe = pl.s; if (pl.npc) pl.s.left--; }
+    const npc = pl.npc, gifts = Run.members(run).filter(m => m.dry >= CFG.PITY_ROOMS).map(m => m.charId);      // 保底：连续 PITY_ROOMS 间房没拿到强化道具的人，商人白送一件
+    return { stalls: [{ type: 'regular' }].concat(npc === 'black' || npc === 'fortune' ? [{ type: npc }] : []), npc, gifts };
+  };
   /** 刷新一次常规货架的价钱：同一间安全屋里每刷一次涨 50%，随幕数涨。 */
   Run.rerollCost = function (run, stall) { const k = CFG.SHOP; return Math.round(k.reroll * (1 + 0.5 * (stall.rerolls || 0)) * k.actMul ** run.act / 5) * 5; };
   /** 某个摊位对某名队员的货架。常规：遗物三选一 + 药剂；黑市：异变遗物 + 异变圣物；福星：三选一的免费赠礼。 */

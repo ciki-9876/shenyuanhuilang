@@ -61,18 +61,35 @@ for (const team of [false, true]) {
   console.log('要站着说话的奇遇 NPC（' + eventIds.join('、') + '）在 G.EVENTS 里缺的（应为空）:', missing.join(',') || '无');
   for (const id of ['black', 'fortune', 'healer']) { const RS = G.createRoom(G.Run.create(s, s.active, 4), 'safe', { seed: 4, act: 0, stalls: [{ type: 'regular' }].concat(id === 'black' || id === 'fortune' ? [{ type: id }] : []), npc: id }); console.log('安全屋里奇遇是', id, '→ NPC', RS.room.npc ? RS.room.npc.ev : '无', '| 事件', RS.room.ev ? RS.room.ev.name : '无', '| 摊位', RS.room.stalls.map(x => x.type).join(',')); }
   const run = G.Run.create(s, s.active, 3); run.soul = 2000;
-  for (const type of ['regular', 'black', 'fortune']) {
-    const sh = G.Run.stallStock(run, { type }, run);
-    if (type === 'black') {
-      console.log('黑市：', sh.items.map(o => o.item.name + '[' + G.ITEM_TIERS[o.rar].n + '] ' + o.item.desc(o.rar)).join(' ｜ '));
-      console.log('      ', sh.relics.map(r => r.name + '：' + r.desc).join(' ｜ '));
-      const before = run.st.m.lmbDmg;
-      const okI = G.Run.takeItem(run, sh.items[0].key, s, run), okR = G.Run.takeRelic(run, sh.relics[0].id, s, run);
-      console.log('      买异变遗物', okI, '买异变圣物', okR, '| 修正键 lmbDmg', before, '→', run.st.m.lmbDmg, 'dmgTaken', run.st.m.dmgTaken, '圣物数', run.relics.length, '遗物数', run.items.length);
-    } else if (type === 'regular') console.log('常规：', sh.offers.map(o => o.item.name + ' ' + o.price).join(' / '), '| 药剂', sh.potion.price);
-    else console.log('福星：', sh.gifts.map(g => g.label).join(' / '));
+  {                                                          // 黑市 / 福星还在，只是不再有「常规三件」
+    const sh = G.Run.stallStock(run, { type: 'black' }, run);
+    console.log('黑市：', sh.items.map(o => o.item.name + '[' + G.ITEM_TIERS[o.rar].n + '] ' + o.item.desc(o.rar)).join(' ｜ '));
+    const okI = G.Run.takeItem(run, sh.items[0].key, s, run), okR = G.Run.takeRelic(run, sh.relics[0].id, s, run);
+    console.log('      买异变遗物', okI, '买异变圣物', okR, '| 圣物数', run.relics.length, '遗物数', run.items.length);
+    console.log('福星：', G.Run.stallStock(run, { type: 'fortune' }, run).gifts.map(g => g.label).join(' / '));
+  }
+  {                                                          // 共享货架：至少 5 件强化、至少 2 件通用；买一件少一件，买给指定的人
+    const r = G.Run.create(s, s.active, 31);
+    let minItems = 99, minUniv = 99, badPrice = 0, kinds = {};
+    for (let i = 0; i < 200; i++) {
+      const sh = G.Run.shelf(r);
+      const items = sh.filter(e => e.kind === 'item');
+      minItems = Math.min(minItems, items.length); minUniv = Math.min(minUniv, items.filter(e => !e.slot).length);
+      for (const e of sh) { kinds[e.kind] = (kinds[e.kind] || 0) + 1; if (!(e.price > 0)) badPrice++; }
+    }
+    console.log(`200 次货架：强化道具最少 ${minItems} 件（应 >= ${G.CFG.SHOP.count[0]}），其中通用最少 ${minUniv} 件（应 >= ${G.CFG.SHOP.univMin}），价格异常 ${badPrice} 次；出现过的类别`, JSON.stringify(kinds));
+    const sh = G.Run.shelf(r), mate = r.mates[0], e = sh.find(x => x.kind === 'item' && x.slot);
+    const before = r.items.length, beforeMate = mate ? mate.items.length : 0, len = sh.length, soul = r.soul;
+    r.soul = 99999;
+    const idx = sh.indexOf(e), txt = G.Run.buyShelf(r, sh, idx, r, s);
+    console.log('买一件给队长：', txt, '| 队长遗物', before, '→', r.items.length, '（队友', beforeMate, '→', mate ? mate.items.length : 0, '）；货架', len, '→', sh.length, '；价钱', e.price);
+    const p0 = G.Run.priceOf(r, r, 0), p1 = G.Run.priceOf(r, r, 1), p2 = G.Run.priceOf(r, r, 2), p3 = G.Run.priceOf(r, r, 3), p4 = G.Run.priceOf(r, r, 4);
+    console.log('按品质的价格（第一幕）：普通', p0, '/ 稀有', p1, '/ 史诗', p2, '/ 传说', p3, '/ 神话', p4, '（档位分别是', JSON.stringify(G.CFG.SHOP.price), '）');
+    const r2 = G.Run.create(s, s.active, 32); r2.act = 2;
+    console.log('同一件东西在第三幕的价格：普通', G.Run.priceOf(r2, r2, 0), '/ 史诗', G.Run.priceOf(r2, r2, 2), '（应约 ×' + (G.CFG.SHOP.actMul ** 2).toFixed(2) + '）');
   }
 }
+
 // 局内道具的投放（第十一版批 3）：可叠加、三选一偏向主技能、越买越贵、保底、冥想给钱
 {
   const s = fresh(false), run = G.Run.create(s, s.active, 21);
@@ -87,10 +104,8 @@ for (const team of [false, true]) {
   let miss = 0, mainShare = 0;
   for (let i = 0; i < 300; i++) { const of = G.Run.offerItems(r2, 1, r2); if (!of.some(o => o.item.slot === 'q')) miss++; mainShare += of.filter(o => o.item.slot === 'q').length / of.length; }
   console.log('300 次三选一里没有主技能遗物的次数（应为 0）:', miss, '| 主技能遗物占比', (mainShare / 300 * 100).toFixed(0) + '%');
-  const price = (r, n, act) => { r.act = act; r.relics = []; r.items = []; for (let i = 0; i < n; i++) r.items.push(G.itemsFor(r.charId)[i].id + '@0'); return G.Run.stallStock(r, { type: 'regular' }, r); };
-  const p0 = price(run, 0, 0), p10 = price(run, 10, 0), p20 = price(run, 10, 2);
-  console.log('常规商人三件的价格：0 件道具', p0.offers.map(o => o.price).join('/'), '| 10 件道具', p10.offers.map(o => o.price).join('/'), '| 10 件道具 · 第三幕', p20.offers.map(o => o.price).join('/'), '| 药剂', p0.potion.price, '→', p20.potion.price);
-  run.act = 0; const b0 = G.Run.stallStock(run, { type: 'black' }, run); run.act = 2; const b2 = G.Run.stallStock(run, { type: 'black' }, run);
+  const b0 = (() => { const r = G.Run.create(s, s.active, 24); r.act = 0; return G.Run.stallStock(r, { type: 'black' }, r); })();
+  const b2 = (() => { const r = G.Run.create(s, s.active, 24); r.act = 2; return G.Run.stallStock(r, { type: 'black' }, r); })();
   console.log('黑市遗物价格：第一幕', b0.prices.join('/'), '→ 第三幕', b2.prices.join('/'), '| 异变圣物', b0.relicPrices.join('/'), '→', b2.relicPrices.join('/'));
   const r3 = G.Run.create(s, s.active, 23);
   G.Run.endRoom(r3); G.Run.endRoom(r3);
@@ -139,12 +154,15 @@ for (const team of [false, true]) {
 // 安全屋的房间：商人、奇遇 NPC、出口
 {
   const s = fresh(false), run = G.Run.create(s, s.active, 9);
-  const RS = G.createRoom(run, 'safe', { seed: 4, act: 0, stalls: [{ type: 'regular' }], npc: 'healer' });
+  const RS = G.createRoom(run, 'safe', { seed: 4, act: 0, stalls: [{ type: 'regular' }], npc: 'healer', portals: [{ id: 'a-0-1', type: 'battle' }, { id: 'a-0-2', type: 'event' }], peek: {} });
   const far = G.roomInteract(RS);
   RS.p.x = RS.room.npc.x; RS.p.d = RS.room.npc.d - 2; const q = G.roomInteract(RS);
-  RS.p.x = RS.room.exit.x; RS.p.d = RS.room.exit.d - 2; const ex = G.roomInteract(RS);
   RS.p.x = RS.room.stalls[0].x; RS.p.d = RS.room.stalls[0].d - 2; const st = G.roomInteract(RS);
-  console.log('安全屋：离得远时', far, '| 走近 NPC', q && q.type, '| 走近出口', ex && ex.type, '| 走近商人', st && st.type, '| 摊位', RS.room.stalls.map(x => x.type).join(','));
+  RS.p.x = RS.room.portals[0].x; RS.p.d = RS.room.portals[0].d - 1; const por = G.roomInteract(RS);
+  console.log('安全屋：离得远时', far, '| 走近 NPC', q && q.type, '| 走近商人', st && st.type, '| 站在传送门上按空格', por, '（应为 null，传送门靠走进去）| 传送门', RS.room.portals.map(p => p.nodeType + '@' + p.x).join(','));
+  const RC = G.createRoom(run, 'chest', { seed: 5, act: 0 }), CF = G.createRoom(run, 'rest', { seed: 6, act: 0 });
+  RC.p.x = RC.room.chest.x; RC.p.d = RC.room.chest.d - 1.5; CF.p.x = CF.room.fire.x; CF.p.d = CF.room.fire.d - 1.5;
+  console.log('宝箱房 / 休整房：走近宝箱', G.roomInteract(RC) && G.roomInteract(RC).type, '| 走近篝火', G.roomInteract(CF) && G.roomInteract(CF).type, '| 宝箱房的传送门', RC.room.exit.type);
   const ev = G.EVENTS.find(e => e.id === 'healer');
   run.hp = Math.round(run.hpMax * 0.5);
   const res = G.Run.event(run, ev, ev.options[0].id, s);

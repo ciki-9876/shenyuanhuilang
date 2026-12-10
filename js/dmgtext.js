@@ -106,12 +106,12 @@
       // 命中星芒：所有层都有，作为“命中”的参照
       if (age < 0.22) out.stars.push({ k: age / 0.22, crit: h.crit && L >= 3, x: h.x, y: h.y, el: h.el, heavy: h.heavy });
       if (L >= 4) {
-        if (h.crit && age < 0.32) {
+        if (h.own !== false && h.crit && age < 0.32) {
           const a = Math.pow(1 - age / 0.32, 2) * 16 * px * (h.heavy ? 1.6 : 1);
           out.shake[0] += Math.sin(age * 95 + h.i) * a;
           out.shake[1] += Math.cos(age * 77 + h.i * 2) * a * 0.7;
         }
-        if (age < 0.09) out.flash = Math.max(out.flash, (h.crit ? 1 : 0.45) * (1 - age / 0.09));
+        if (h.own !== false && age < 0.09) out.flash = Math.max(out.flash, (h.crit ? 1 : 0.45) * (1 - age / 0.09));
         if (age < 0.45) {
           const n = h.crit ? 16 : h.kind === 'tick' ? 3 : 7;
           for (let k = 0; k < n; k++) {
@@ -120,8 +120,8 @@
             out.sparks.push({ x: h.x + Math.cos(ang) * sp * age, y: h.y + Math.sin(ang) * sp * age + 900 * px * age * age, life: 1 - age / 0.45, crit: h.crit, el: h.el, ang });
           }
         }
-        if (!opt.simTime && h.crit && age >= 0 && age < h.stop) out.stopped = true;
-      } else if (L >= 3 && h.crit && age < 0.12) {
+        if (!opt.simTime && h.own !== false && h.crit && age >= 0 && age < h.stop) out.stopped = true;
+      } else if (L >= 3 && h.own !== false && h.crit && age < 0.12) {
         out.flash = Math.max(out.flash, 0.3 * (1 - age / 0.12));
       }
       const n = number(h, age, L, px, style, ref);
